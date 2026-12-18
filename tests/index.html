@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Timeline tests</title>
+<pre id="out">Running…</pre>
+<script type="module">
+import { parseDate, formatDate, dateAt, position, dateRange, gapBetween } from '../js/dates.js';
+import { packLanes, ticks } from '../js/layout.js';
+import { relate, groupItems, moveLane, isPoint } from '../js/items.js';
+import { SAMPLE } from '../js/sample.js';
+import { toCandidate } from '../js/sources/wikidata.js';
+import { toDocument, fromDocument } from '../js/documents.js';
+import { summarize, timeAgo } from '../js/gallery.js';
+import { formatItemDates as fmt } from '../js/items.js';
+
+const lines = [];
+let failed = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failed++; lines.push(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else lines.push(`ok   ${name}`);
+};
+const d = (s) => parseDate(s, { allowPresent: true }).date;
+const read = (s) => { const r = parseDate(s); return r.date ? formatDate(r.date) : 'error'; };
+
+for (const [input, want] of Object.entries({
+  '1453': '1453', '44 BC': '44 BC', '44BCE': '44 BC', '15 March 44 BC': '15 March 44 BC',
+  'AD 79': 'AD 79', '79 AD': 'AD 79', '1492 CE': '1492', 'July 14, 1789': '14 July 1789',
+  '14th Jul 1789': '14 July 1789', '1789-07-14': '14 July 1789', '1789-07': 'July 1789',
+  'Sept 1939': 'September 1939', 'c. 1350': 'c. 1350', 'c1350': 'c. 1350', 'ca 300 BC': 'c. 300 BC',
+  '10,000 BC': '10000 BC', '29 Feb 1500': '29 February 1500', '29 Feb 1900': 'error',
+  '31 April 1800': 'error', '0': 'error', '-44': 'error', '4/7/1776': 'error', 'soon': 'error',
+  '1914-18': 'error', '1914-1918': 'error', 'present': 'error', '': 'error', 'Aug 1914': 'August 1914',
+  'Dec 1 1955': '1 December 1955', 'c. Dec 1640': 'c. December 1640',
+})) eq(`parse "${input}"`, read(input), want);
+
+for (const s of ['1 January 1 BC', '31 December 1 BC', '1 January 1', '29 February 2000', '31 December 1999', '15 March 44 BC'])
+  eq(`position round trip ${s}`, formatDate(dateAt(dateRange(d(s))[0])), formatDate(d(s)));
+let bad = 0;
+for (let y = -50; y < 2100; y += 7) for (let m = 1; m <= 12; m++) for (const day of [1, 15, 28]) {
+  const r = dateAt(position(y, m, day));
+  if (r.year !== y || r.month !== m || r.day !== day) bad++;
+}
+eq('round trip sweep', bad, 0);
+eq('1 BC runs straight into AD 1', dateRange(d('1 BC'))[1], dateRange(d('AD 1'))[0]);
+
+eq('gap across BC/AD', gapBetween(d('1 BC'), d('AD 1')).text, '1 year');
+eq('gap in days', gapBetween(d('28 Dec 1799'), d('3 Jan 1800')).text, '6 days');
+eq('gap completes years', gapBetween(d('14 July 1789'), d('1 July 1792')).text, '2 years');
+eq('gap limited by vaguer date', gapBetween(d('1789'), d('14 July 1789')).text, 'the same year');
+eq('gap circa', gapBetween(d('c. 1350'), d('1453')).text, 'about 103 years');
+
+eq('ticks over BC/AD', ticks(-250, 250, 1).major.map((t) => t.label), ['200 BC', '100 BC', 'AD 1', '100', '200']);
+eq('yearly ticks over BC/AD', ticks(-0.5, 2.5, 100).major.map((t) => t.label), ['1 BC', 'AD 1', 'AD 2']);
+eq('day ticks', ticks(position(1789, 7, 13), position(1789, 7, 15), 40000).major.map((t) => t.label), ['13 Jul 1789', '14 Jul 1789', '15 Jul 1789']);
+
+const items = SAMPLE.map(([type, title, s, e, region, theme], i) => ({ id: String(i), type, title, region, theme, start: d(s), end: e ? d(e) : null }));
+eq('sample dates all parse', items.every((i) => i.start && (i.end || !SAMPLE[i.id][3])), true);
+for (const groupBy of ['type', 'region', 'theme']) for (const px of [0.5, 2, 30, 5000]) {
+  const { boxes } = packLanes(groupItems(items, groupBy), px, () => 150);
+  const seen = {}; let clash = 0;
+  for (const item of items) {
+    const b = boxes.get(item.id);
+    const x0 = b.range[0] * px, x1 = Math.max(b.range[1] * px, b.inside ? 0 : b.range[1] * px + 150);
+    for (const [a0, a1] of (seen[b.top] ??= [])) if (x0 < a1 && a0 < x1) clash++;
+    seen[b.top].push([x0, x1]);
+  }
+  eq(`no overlaps by ${groupBy} at ${px}px per year`, clash, 0);
+}
+
+const by = (t) => items.find((i) => i.title.startsWith(t));
+const bastille = relate(by('Storming'), items);
+eq('Bastille falls within', bastille.during.map((r) => `${r.item.title}: ${r.text}`), [
+  'Mughal Empire: began 263 years earlier', 'Edo period: began 186 years earlier',
+  'Qing dynasty: began 145 years earlier', 'Age of Enlightenment: began about 104 years earlier',
+  'Benjamin Franklin: born 83 years earlier', 'Wolfgang Amadeus Mozart: born 33 years earlier',
+  'Industrial Revolution: began about 29 years earlier', 'French Revolution: began 2 months earlier']);
+eq('event during a life', relate(by('Wolfgang'), items).during.find((r) => r.item === by('Storming')).text, '33 years into their life');
+eq('region lanes', groupItems(items, 'region').map((g) => g.label), ['Americas', 'Asia', 'Europe']);
+eq('custom lane order, new lanes after it', groupItems(items, 'region', ['Europe']).map((g) => g.label), ['Europe', 'Americas', 'Asia']);
+const move = (key, step, hidden = []) => moveLane(['A', 'B', 'C', 'D'], new Set(hidden), key, step).join('');
+eq('move lanes', [move('B', -1), move('B', 1), move('A', -1), move('D', 1)], ['BACD', 'ACBD', 'ABCD', 'ABCD']);
+eq('move past hidden lanes', [move('A', 1, ['B']), move('D', -1, ['B', 'C'])], ['BCAD', 'DABC']);
+eq('unassigned lane is last', groupItems(items, 'theme').map((g) => g.label).at(-1), 'No theme');
+eq('During the French Revolution', relate(by('French Rev'), items).during.find((r) => r.item === by('Storming')).text, '2 months in');
+
+const { entities } = await (await fetch('fixtures/wikidata-entities.json')).json();
+const wd = (id) => {
+  const c = toCandidate(entities[id], new Map([['Q142', 'Europe'], ['Q31', 'Europe']]));
+  return [c.type, c.start || c.end ? fmt(c) : '', c.region, c.missing].filter((x) => x != null && x !== '').join(' | ');
+};
+const thisYear = new Date().getFullYear();
+for (const [id, want] of Object.entries({
+  Q6534: 'event | 14 July 1789 – 9 November 1799 | Europe', // French Revolution, region via France
+  Q935: 'person | 25 December 1642 – 20 March 1727', // Newton: preferred (Julian) dates
+  Q9903: 'epoch | 1368 – 1644 | Asia', // Ming dynasty: founded and dissolved
+  Q4692: 'epoch | c. 1400 – c. 1650', // Renaissance: century precision
+  Q2269: 'epoch | 1760 – c. 1820', // Industrial Revolution: end has earliest/latest bounds
+  Q1048: 'person | c. July 100 BC – 15 March 44 BC', // Caesar: BC years, birth marked circa
+  Q37643: 'event | 2 August 1990 – 28 February 1991',
+  Q48314: 'event | 18 June 1815 | Europe', // Waterloo: point in time
+  Q8740: 'event | 1 November 1955 – 30 April 1975', // Vietnam War: span beats point in time
+  Q76: 'person | 4 August 1961 – present', // living
+  Q12560: 'epoch | 29 July 1299 – 17 November 1922 | Asia', // Ottoman Empire
+  Q1065: 'event | 24 October 1945 | an end date', // UN: founded only
+  Q6250: 'Africa | a date', // Western Sahara: a place, no dates
+})) eq(`wikidata ${entities[id].labels.en?.value}`, wd(id), want);
+
+eq('a single-date event is a point', [isPoint(by('Storming')), isPoint(by('French Rev'))], [true, false]);
+eq('type lanes', groupItems(items, 'type').map((g) => g.label), ['Epochs', 'Events', 'People']);
+eq('points and spans share the events lane without overlapping', (() => {
+  const { boxes } = packLanes(groupItems(items, 'type'), 3, () => 120);
+  return items.filter((i) => i.type === 'event').every((i) => boxes.has(i.id));
+})(), true);
+
+// Saving and reading back a timeline
+{
+  const arrangements = { type: { order: ['person'], hidden: new Set(['epoch']) }, region: { order: [], hidden: new Set() }, theme: { order: [], hidden: new Set() } };
+  const withPresent = [...items, { id: 'x', type: 'event', title: 'Ongoing', start: d('1945'), end: d('present'), region: '', theme: '', description: '' }];
+  const meta = { id: 'abc', title: 'Test', description: 'About', creator: 'Ada', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' };
+  const doc = JSON.parse(JSON.stringify(toDocument({ meta, items: withPresent, groupBy: 'region', arrangements, view: { start: 1500, span: 300 } })));
+  const back = fromDocument(doc);
+  eq('round trip: metadata', back.meta, meta);
+  eq('round trip: entries', back.entries.map((e) => [e.type, e.title, fmt(e)]).slice(0, -1), items.map((e) => [e.type, e.title, fmt(e)]));
+  eq('round trip: present stays present', back.entries.at(-1).end.present, true);
+  eq('round trip: lanes and view', [back.groupBy, back.arrangements.type.order, [...back.arrangements.type.hidden], back.view], ['region', ['person'], ['epoch'], { start: 1500, span: 300 }]);
+  const damaged = { ...doc, entries: [...doc.entries, { type: 'war', title: 'x', start: { year: 1 } }, { type: 'person', title: 'No death', start: { year: 1900 } }, { type: 'event', title: 'Bad day', start: { year: 1900, month: 2, day: 30 } }] };
+  eq('unreadable entries are skipped, not fatal', [fromDocument(damaged).skipped, fromDocument(damaged).entries.length], [3, withPresent.length]);
+  let message = '';
+  try { fromDocument({ hello: 1 }); } catch (e) { message = e.message; }
+  eq('not a timeline', message, 'This isn’t a saved timeline.');
+  try { fromDocument({ ...doc, version: 99 }); } catch (e) { message = e.message; }
+  eq('newer version', message, 'This timeline was saved by a newer version of the app.');
+  const s = summarize(doc);
+  eq('card summary', [s.counts, s.period], ['25 events · 9 people · 8 epochs', '1337 – ' + new Date().getFullYear()]);
+  eq('time ago', [timeAgo(new Date(Date.now() - 5 * 6e4).toISOString()), timeAgo(new Date(Date.now() - 864e5).toISOString())], ['5 minutes ago', 'yesterday']);
+}
+
+document.querySelector('#out').textContent = `${failed ? failed + ' FAILED' : 'All passed'} (${lines.length})\n\n${lines.join('\n')}`;
+</script>
