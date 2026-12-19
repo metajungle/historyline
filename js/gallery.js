@@ -1,4 +1,5 @@
 import { fromDocument } from './documents.js';
+import { isAiDraft } from './ai.js';
 import { formatYear } from './dates.js';
 import { itemRange } from './items.js';
 import { FORM_ORDER, TYPES } from './types.js';
@@ -117,7 +118,8 @@ export function createGallery(root, { store, legacy, onOpen, onNew, onDelete, on
       h('p', { className: 'card-byline', textContent: [
         doc.creator && `By ${doc.creator}`,
         doc.updatedAt && `updated ${timeAgo(doc.updatedAt)}`,
-      ].filter(Boolean).join(', ').replace(/^u/, (c) => c.toUpperCase()) }),
+        Array.isArray(doc.entries) && doc.entries.some(isAiDraft) && 'drafted with AI',
+      ].filter(Boolean).join(', ').replace(/^[ud]/, (c) => c.toUpperCase()) }),
       current ? h('p', { className: 'card-current', textContent: 'Open now' }) : null,
       h('div', { className: 'card-actions' },
         h('button', { type: 'button', textContent: 'Download', title: 'Download as a file', onclick: () => onDownload(doc) }),

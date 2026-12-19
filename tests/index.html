@@ -9,6 +9,7 @@ import { relate, groupItems, moveLane, isPoint } from '../js/items.js';
 import { SAMPLE } from '../js/sample.js';
 import { toCandidate } from '../js/sources/wikidata.js';
 import { toDocument, fromDocument } from '../js/documents.js';
+import { buildPrompt, isAiDraft, parseReply } from '../js/ai.js';
 import { summarize, timeAgo } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
 
@@ -133,6 +134,27 @@ eq('points and spans share the events lane without overlapping', (() => {
   const s = summarize(doc);
   eq('card summary', [s.counts, s.period], ['25 events · 9 people · 8 epochs', '1337 – ' + new Date().getFullYear()]);
   eq('time ago', [timeAgo(new Date(Date.now() - 5 * 6e4).toISOString()), timeAgo(new Date(Date.now() - 864e5).toISOString())], ['5 minutes ago', 'yesterday']);
+}
+
+// Reading a chatbot's reply
+{
+  const e = (over) => ({ type: 'event', title: 'T', start: '1900', end: null, region: 'Europe', theme: 'War', description: 'A {brace} and "quote"', ...over });
+  const reply = (entries) => JSON.stringify({ title: 'Rome', description: 'About', entries });
+  const good = reply([e({ start: '15 March 44 BC' }), e({ type: 'Person', start: 'c. 1350', end: 'present' }), e({ start: 1914, end: 1918 })]);
+  const ok = parseReply(`Here you go {really}:\n\`\`\`json\n${good}\n\`\`\`\nAnything else?`);
+  eq('ai: entries', ok.entries.map((x) => [x.type, fmt(x)]), [['event', '15 March 44 BC'], ['person', 'c. 1350 – present'], ['event', '1914 – 1918']]);
+  eq('ai: details', [ok.title, ok.description, ok.problems, ok.entries[0].description], ['Rome', 'About', [], 'A {brace} and "quote"']);
+  eq('ai: trailing commas', parseReply('{"title":"x","entries":[{"type":"event","title":"a","start":"1900",},],}').entries?.length, 1);
+  const prompt = buildPrompt({ topic: 'Rome', size: 15 });
+  eq('ai: prompt alone is no timeline', !!parseReply(prompt).error, true);
+  eq('ai: prompt and reply together', parseReply(`${prompt}\n${good}`).entries?.length, 3);
+  eq('ai: cut-off reply', /incomplete/.test(parseReply(good.slice(0, -30)).error), true);
+  eq('ai: other text', /no timeline/.test(parseReply('Sorry, I can’t.').error), true);
+  eq('ai: no entries', !!parseReply(reply([])).error, true);
+  const bad = parseReply(reply([e(), null, e({ type: 'war' }), e({ type: 'constructor' }), e({ title: '' }), e({ start: '14th century' }), e({ type: 'epoch' }), e({ end: '1800' }), e({ start: 'present' }), e({ start: '-43' })]));
+  eq('ai: bad entries are listed, not fatal', [bad.entries.length, bad.problems.length], [1, 9]);
+  const saved = fromDocument(JSON.parse(JSON.stringify(toDocument({ meta: {}, items: ok.entries, groupBy: 'type', arrangements: {}, view: {} }))));
+  eq('ai: the label survives saving', saved.entries.every(isAiDraft), true);
 }
 
 document.querySelector('#out').textContent = `${failed ? failed + ' FAILED' : 'All passed'} (${lines.length})\n\n${lines.join('\n')}`;

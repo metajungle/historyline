@@ -2,6 +2,9 @@ import { formatDate, parseDate } from './dates.js';
 import { formatItemDates, groupItems, isPoint, itemRange, moveLane, relate } from './items.js';
 import { SAMPLE } from './sample.js';
 import { fromDocument, newId, toDocument } from './documents.js';
+import { createAbout } from './about.js';
+import { isAiDraft } from './ai.js';
+import { createAiDialog } from './ai-dialog.js';
 import { createGallery } from './gallery.js';
 import { createSearch } from './search.js';
 import { store } from './store/index.js';
@@ -357,7 +360,7 @@ function renderDetails(item) {
   const button = (textContent, className, onclick) =>
     h('button', { type: 'button', textContent, className, onclick });
 
-  $('#details').replaceChildren(
+  $('#details').replaceChildren(...[
     h('p', { className: 'muted', textContent: [TYPES[item.type].label, item.region, item.theme].filter(Boolean).join(' · ') }),
     h('h2', { textContent: item.title }),
     h('p', { className: 'dates', textContent: formatItemDates(item) }),
@@ -366,6 +369,7 @@ function renderDetails(item) {
       ...[['Wikipedia', item.source.wikipedia], [item.source.name, item.source.url]]
         .filter(([, href]) => href)
         .map(([text, href]) => h('a', { href, textContent: text, target: '_blank', rel: 'noopener' })))] : []),
+    isAiDraft(item) ? h('p', { className: 'muted', textContent: 'Drafted by AI. Check the dates and facts before relying on them.' }) : null,
     h('div', { className: 'actions' },
       button('Edit', '', () => startEditing(item)),
       button('Delete', '', () => remove(item)),
@@ -376,8 +380,8 @@ function renderDetails(item) {
       section('Just after', after),
       items.every(isVisible) ? null
         : h('p', { className: 'muted', textContent: 'Entries in hidden lanes are left out.' }),
-    ].filter(Boolean),
-  );
+    ],
+  ].filter(Boolean));
   $('#panel').scrollTop = 0;
 }
 
@@ -420,9 +424,14 @@ function setPanel(show) {
   document.body.classList.toggle('panel-hidden', !show);
   toggle.setAttribute('aria-expanded', show);
   toggle.setAttribute('aria-label', show ? 'Hide panel' : 'Show panel');
-  toggle.title = show ? 'Hide panel' : 'Show panel';
+  toggle.title = `${show ? 'Hide panel' : 'Show panel'} (⌘/Ctrl+B)`;
 }
-$('#toggle-panel').addEventListener('click', () => setPanel($('#panel').hidden));
+function togglePanel() {
+  // Don't leave the keyboard focus inside a panel that is no longer there.
+  if ($('#panel').contains(document.activeElement)) $('#toggle-panel').focus();
+  setPanel($('#panel').hidden);
+}
+$('#toggle-panel').addEventListener('click', togglePanel);
 
 const fromSource = (candidate) => items.find((item) => item.source?.id === candidate.source.id);
 const preview = (candidate, { pan }) => {
@@ -458,6 +467,8 @@ $('#fit').addEventListener('click', timeline.fit);
 
 function renderDocStatus() {
   $('#doc-name').textContent = meta.title || 'Untitled timeline';
+  // Long titles are cut short in the panel, so the tooltip has all of it.
+  $('#doc-title').title = `${meta.title ? `${meta.title}\n` : ''}Edit the title and description`;
   const readOnly = !!meta.id && !meta.editable;
   $('#doc-status').textContent = readOnly
     ? `Created in another browser, so it can only be changed there. ${dirty ? 'Save a copy to keep your changes.' : 'You can save a copy.'}`
@@ -683,6 +694,26 @@ async function openById(id) {
   if (state.skipped) notify(`${state.skipped} entries couldn’t be read and were left out.`);
 }
 
+// A draft from AI opens like a new timeline with everything still to be saved,
+// so it can be checked before it becomes public.
+const aiDialog = createAiDialog($('#ai-dialog'), {
+  onCreate({ title, description, entries, problems }) {
+    if (!confirmDiscard()) return false;
+    history.pushState(null, '', location.pathname);
+    showGallery(false);
+    load({
+      meta: { ...blankMeta(), title, description },
+      entries, groupBy: 'type', arrangements: freshArrangements(), view: null,
+    });
+    markDirty();
+    notify(`Opened a draft with ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}.`
+      + (problems.length ? ` ${problems.length} left out.` : ''));
+    return true;
+  },
+});
+$('#create-ai').addEventListener('click', aiDialog.show);
+$('#gallery .gallery-ai').addEventListener('click', aiDialog.show);
+
 /** #timelines shows the gallery; #t/<id> opens a timeline. */
 function route() {
   if (location.hash === '#timelines') return showGallery(true);
@@ -700,15 +731,34 @@ $('#gallery .gallery-back').addEventListener('click', () => {
   else { history.pushState(null, '', location.pathname); showGallery(false); }
 });
 
+const about = createAbout($('#about-dialog'));
+$('#show-about').addEventListener('click', about.show);
+const showShortcuts = () => $('#shortcuts-dialog').showModal();
+$('#show-shortcuts').addEventListener('click', showShortcuts);
+
+// Shortcuts that work anywhere. Keep the list in #shortcuts-dialog up to date.
 addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+  const dialogOpen = !!document.querySelector('dialog[open]');
+  const typing = !!e.target.closest?.('input:not([type="radio"]), textarea, select, [contenteditable]');
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
     e.preventDefault();
-    if (!dialog.open) saveOrAsk();
+    if (!dialogOpen && !galleryOpen() && !e.repeat) togglePanel();
     return;
   }
-  if (dialog.open || galleryOpen()) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (!dialogOpen) saveOrAsk();
+    return;
+  }
+  if (dialogOpen) return;
+  if (e.key === '?' && !typing) {
+    e.preventDefault();
+    showShortcuts();
+    return;
+  }
+  if (galleryOpen()) return;
   // "/" jumps to search, as on many sites, unless someone is typing.
-  if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+  if (e.key === '/' && !typing) {
     e.preventDefault();
     search.focus();
     return;
