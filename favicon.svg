@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A small timeline in the style of the Timelines page sketches:
+       epochs (green), events (blue) and people (purple), one row each. -->
+  <rect width="32" height="32" rx="7" fill="#17232a"/>
+  <g fill="#6fb091">
+    <rect x="4" y="4.5" width="16" height="6.5" rx="2"/>
+    <rect x="21.5" y="4.5" width="6" height="6.5" rx="2"/>
+  </g>
+  <g fill="#7cc4e0">
+    <rect x="10" y="12.75" width="3" height="6.5" rx="1.2"/>
+    <rect x="15" y="12.75" width="3" height="6.5" rx="1.2"/>
+    <rect x="22" y="12.75" width="6" height="6.5" rx="2"/>
+  </g>
+  <g fill="#b398e0">
+    <rect x="4" y="21" width="10" height="6.5" rx="2"/>
+    <rect x="15.5" y="21" width="6" height="6.5" rx="2"/>
+  </g>
+</svg>
