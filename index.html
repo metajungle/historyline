@@ -146,6 +146,24 @@
     <div id="details" hidden></div>
   </aside>
 
+  <aside id="reader" aria-label="Wikipedia article" hidden>
+    <div class="reader-bar">
+      <button type="button" class="reader-back" disabled>← Back</button>
+      <a class="reader-source" target="_blank" rel="noopener">Open in Wikipedia</a>
+      <button type="button" class="reader-close" aria-label="Close the article" title="Close (Esc)">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </div>
+    <div class="reader-scroll">
+      <h2 class="reader-title" tabindex="-1"></h2>
+      <div class="reader-actions actions"></div>
+      <p class="reader-status muted" role="status"></p>
+      <details class="reader-contents" hidden><summary>Contents</summary><ul></ul></details>
+      <div class="article"></div>
+      <p class="reader-credit muted" hidden>Text from the <a class="reader-source" target="_blank" rel="noopener">Wikipedia article</a> by its contributors, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. The layout is changed, and references and some boxes are left out. Images have their own licences: click one to see it.</p>
+    </div>
+  </aside>
+
   <section id="gallery" hidden aria-labelledby="gallery-title">
     <div class="gallery-header">
       <div>
@@ -227,6 +245,23 @@
       <div class="actions">
         <button type="submit" id="ai-open" class="primary" disabled>Open draft</button>
         <button type="button" id="ai-cancel" class="quiet">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="article-dialog" aria-labelledby="article-dialog-title">
+    <form novalidate autocomplete="off">
+      <h2 id="article-dialog-title">Choose a Wikipedia article</h2>
+      <div class="article-search">
+        <input id="article-search" type="search" aria-label="Search Wikipedia">
+        <button type="submit">Search</button>
+      </div>
+      <p id="article-status" class="muted" role="status"></p>
+      <ul id="article-results"></ul>
+      <p class="muted">Your choice is kept when you save the timeline.</p>
+      <div class="actions">
+        <button type="button" id="article-none">None of these</button>
+        <button type="button" id="article-cancel" class="quiet">Cancel</button>
       </div>
     </form>
   </dialog>

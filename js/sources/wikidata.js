@@ -189,6 +189,28 @@ export function toCandidate(entity, continents = new Map()) {
   return { ...candidate, type: null, missing: 'a date' };
 }
 
+/** The continents needed to place these entities. Empty if the query service fails. */
+async function continentsFor(entities, signal) {
+  const countries = entities
+    .filter((e) => !ids(e, 'P30').some((id) => CONTINENTS[id]))
+    .flatMap((e) => ids(e, 'P17'));
+  try {
+    return await fetchContinents([...new Set(countries)].slice(0, 60), signal);
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    return new Map(); // regions are a nicety; a slow service should not block results
+  }
+}
+
+const isHistory = (entity) => !ids(entity, 'P31').some((c) => NOT_HISTORY.has(c));
+
+/** The candidate for one entity, or null if it can't be an entry. */
+export async function fetchCandidate(id, signal) {
+  const [entity] = await fetchEntities([id], signal);
+  if (!entity || !isHistory(entity)) return null;
+  return toCandidate(entity, await continentsFor([entity], signal));
+}
+
 /**
  * Search and return candidates: complete ones first, then those missing a
  * date, then undated ones, each in Wikidata's order.
@@ -197,20 +219,11 @@ export async function find(text, signal) {
   const hits = await search(text, signal);
   if (!hits.length) return [];
   const entities = await fetchEntities(hits.map((hit) => hit.id), signal);
-  const needContinent = entities
-    .filter((e) => !ids(e, 'P30').some((id) => CONTINENTS[id]))
-    .flatMap((e) => ids(e, 'P17'));
-  let continents = new Map();
-  try {
-    continents = await fetchContinents([...new Set(needContinent)].slice(0, 60), signal);
-  } catch (error) {
-    if (error.name === 'AbortError') throw error;
-    // Regions are a nicety; the query service being slow should not block results.
-  }
+  const continents = await continentsFor(entities, signal);
   const byId = new Map(entities.map((e) => [e.id, e]));
   const rank = (c) => (!c.missing ? 0 : c.type ? 1 : 2);
   return hits
-    .filter((hit) => byId.has(hit.id) && !ids(byId.get(hit.id), 'P31').some((c) => NOT_HISTORY.has(c)))
+    .filter((hit) => byId.has(hit.id) && isHistory(byId.get(hit.id)))
     .map((hit) => {
       const candidate = toCandidate(byId.get(hit.id), continents);
       // The search's own description is more often present than the entity's.

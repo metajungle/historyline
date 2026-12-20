@@ -10,6 +10,8 @@ import { SAMPLE } from '../js/sample.js';
 import { toCandidate } from '../js/sources/wikidata.js';
 import { toDocument, fromDocument } from '../js/documents.js';
 import { buildPrompt, isAiDraft, parseReply } from '../js/ai.js';
+import { cleanArticle } from '../js/clean.js';
+import { articleFor, knownArticle, titleFromUrl } from '../js/sources/wikipedia.js';
 import { summarize, timeAgo } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
 
@@ -155,6 +157,65 @@ eq('points and spans share the events lane without overlapping', (() => {
   eq('ai: bad entries are listed, not fatal', [bad.entries.length, bad.problems.length], [1, 9]);
   const saved = fromDocument(JSON.parse(JSON.stringify(toDocument({ meta: {}, items: ok.entries, groupBy: 'type', arrangements: {}, view: {} }))));
   eq('ai: the label survives saving', saved.entries.every(isAiDraft), true);
+}
+
+// Cleaning Wikipedia's HTML
+{
+  const { content, sections } = cleanArticle(`<div class="mw-parser-output"><style>x{}</style><script>alert(1)<\/script>
+    <table class="infobox"><tr><td colspan="2" onclick="x()"><img src="//upload.wikimedia.org/a.jpg" width="220"></td></tr></table>
+    <p id="title" onclick="x()" style="color:red">Hi <a href="/wiki/Peace_of_Westphalia#Terms">peace</a><sup class="reference">[1]</sup>
+    <a href="javascript:alert(1)">bad</a> <a href="/w/index.php?title=X&redlink=1">red</a> <a href="/wiki/File:A.jpg">file</a>
+    <a href="https://example.com/">out</a> <a href="#Later">down</a> <img src="https://evil.example/x.png" onerror="x()"><img src="//thumb.wikimedia.org/b.jpg" width="20"><svg onload="x()"></svg><custom-x>kept</custom-x></p>
+    <div class="mw-heading mw-heading2"><h2 id="Later">Later</h2></div><p>Text</p>
+    <div class="mw-heading mw-heading2"><h2 id="References">References</h2></div><p>gone</p>
+    <div class="mw-heading mw-heading2"><h2 id="Legacy">Legacy</h2></div><p>back</p></div>`);
+  const box = document.createElement('div');
+  box.append(content);
+  const links = [...box.querySelectorAll('a')];
+  eq('clean: nothing that runs', [box.querySelectorAll('script, style, svg, custom-x, [onclick], [onerror], [style]').length, /javascript:/i.test(box.innerHTML)], [0, false]);
+  eq('clean: links', links.map((a) => [a.textContent, a.dataset.article ?? null, a.dataset.anchor ?? null]), [['peace', 'Peace of Westphalia', 'Terms'], ['file', null, null], ['out', null, null], ['down', null, 'Later']]);
+  eq('clean: words of dropped links stay', /bad red/.test(box.textContent.replace(/\s+/g, ' ')) && box.textContent.includes('kept'), true);
+  eq('clean: only Wikimedia images', [...new Set([...box.querySelectorAll('img')].map((i) => i.src))], ['https://upload.wikimedia.org/a.jpg', 'https://thumb.wikimedia.org/b.jpg']);
+  eq('clean: ids are kept apart', !!box.querySelector('#wp-title') && !box.querySelector('#title'), true);
+  eq('clean: sections without references', [sections.map((s) => s.title), box.textContent.includes('gone'), box.textContent.includes('back')], [['Later', 'Legacy'], false, true]);
+  eq('clean: facts are folded', !!box.querySelector('details.facts td[colspan="2"]'), true);
+}
+eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%27_War', 'https://evil.example/wiki/X', 'javascript:alert(1)', null].map(titleFromUrl), ["Thirty Years' War", null, null, null]);
+
+// Finding an entry's article, with Wikipedia's answers made up
+{
+  const real = window.fetch;
+  let calls = 0;
+  let busy = false;
+  const pages = { 'Fall_of_Rome': 'standard', 'Invasions': 'disambiguation', 'Imjin_War': 'standard', 'Chosen': 'standard' };
+  window.fetch = async (url) => {
+    calls++;
+    if (busy) return new Response('', { status: 429 });
+    const { pathname, searchParams } = new URL(url);
+    if (searchParams.get('generator') === 'search') {
+      return Response.json(searchParams.get('gsrsearch') === 'Nonsense' ? { batchcomplete: true }
+        : { query: { pages: [{ title: 'Second', index: 2 }, { title: 'List', index: 0, pageprops: { disambiguation: '' } }, { title: 'Imjin War', index: 1 }] } });
+    }
+    const name = decodeURIComponent(pathname.split('/').pop());
+    return pages[name] ? Response.json({ title: name.replace(/_/g, ' '), type: pages[name], extract: 'x' }) : new Response('{}', { status: 404 });
+  };
+  const at = async (entry) => { const a = await articleFor(entry); return a && [a.title, a.guess]; };
+  eq('article: exact title', await at({ title: 'Fall of Rome' }), ['Fall of Rome', false]);
+  eq('article: ambiguous title is searched for', await at({ title: 'Invasions' }), ['Imjin War', true]);
+  eq('article: from Wikidata', await at({ title: 'Nonsense', source: { wikipedia: 'https://en.wikipedia.org/wiki/Fall_of_Rome' } }), ['Fall of Rome', false]);
+  eq('article: chosen by hand', await at({ title: 'Invasions', article: 'Chosen' }), ['Chosen', false]);
+  eq('article: none', [await at({ title: 'Nonsense' }), await at({ title: 'Fall of Rome', article: '' })], [null, null]);
+  const before = calls;
+  await at({ title: 'Invasions' });
+  eq('article: asked for once', [calls - before, knownArticle({ title: 'Invasions' }).title, knownArticle({ title: 'Other' })], [0, 'Imjin War', undefined]);
+  pages.Later = 'standard';
+  busy = true;
+  eq('article: a refusal is explained', /limiting/.test(await articleFor({ title: 'Later' }).catch((e) => e.message)), true);
+  busy = false;
+  eq('article: and can be retried', await at({ title: 'Later' }), ['Later', false]);
+  window.fetch = real;
+  const kept = fromDocument(JSON.parse(JSON.stringify(toDocument({ meta: {}, items: [{ ...items[0], article: 'Chosen' }, { ...items[0], article: '' }, items[0]], groupBy: 'type', arrangements: {}, view: {} }))));
+  eq('article: the choice is saved', kept.entries.map((e) => e.article), ['Chosen', '', null]);
 }
 
 document.querySelector('#out').textContent = `${failed ? failed + ' FAILED' : 'All passed'} (${lines.length})\n\n${lines.join('\n')}`;

@@ -4,7 +4,7 @@
 //     format: 'history-timeline', version: 1,
 //     id, title, description, creator,
 //     createdAt, updatedAt,            ISO 8601 timestamps
-//     entries: [{ type, title, start, end, region, theme, description, source }],
+//     entries: [{ type, title, start, end, region, theme, description, source, article }],
 //     view: {
 //       groupBy,                       'type' | 'region' | 'theme'
 //       lanes: { [groupBy]: { order: [key], hidden: [key] } },
@@ -15,6 +15,9 @@
 // Dates are stored as the app holds them: { year, month, day, circa, present },
 // with astronomical years (1 BC = 0). An end of "present" is stored as such and
 // becomes the current date when the timeline is opened.
+//
+// `article` is the title of the Wikipedia article someone chose for the entry,
+// '' if they chose none, or null to let the app find one.
 //
 // Documents are plain data, so they can live anywhere JSON can: the browser,
 // a file, a database row or a file in a Git repository.
@@ -36,8 +39,8 @@ export function toDocument({ meta, items, groupBy, arrangements, view }) {
     creator: meta.creator,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
-    entries: items.map(({ type, title, start, end, region, theme, description, source }) =>
-      ({ type, title, start, end, region, theme, description, source: source ?? null })),
+    entries: items.map(({ type, title, start, end, region, theme, description, source, article }) =>
+      ({ type, title, start, end, region, theme, description, source: source ?? null, article: article ?? null })),
     view: {
       groupBy,
       lanes: Object.fromEntries(Object.entries(arrangements).map(([key, { order, hidden }]) =>
@@ -83,6 +86,7 @@ export function fromDocument(doc) {
       type, title: text(entry.title), start, end,
       region: text(entry.region), theme: text(entry.theme), description: text(entry.description),
       source: entry.source && typeof entry.source === 'object' ? entry.source : null,
+      article: typeof entry.article === 'string' ? entry.article : null,
     });
   }
 

@@ -6,7 +6,10 @@ import { createAbout } from './about.js';
 import { isAiDraft } from './ai.js';
 import { createAiDialog } from './ai-dialog.js';
 import { createGallery } from './gallery.js';
+import { createArticlePicker } from './article-picker.js';
+import { createReader } from './reader.js';
 import { createSearch } from './search.js';
+import { articleFor, knownArticle } from './sources/wikipedia.js';
 import { store } from './store/index.js';
 import { forgetLegacy, legacyTimelines } from './store/legacy.js';
 import { createStarter } from './starter.js';
@@ -90,6 +93,7 @@ function refresh() {
   timeline.setSelected(selectedId);
   search.refresh();
   starter.refresh();
+  reader.refresh();
   renderHiddenLanes(lanes.filter((lane) => hidden.has(lane.key)));
   renderPanel();
 }
@@ -127,6 +131,7 @@ function select(id) {
   selectedId = id;
   timeline.setSelected(id);
   renderPanel();
+  if (reader.isOpen()) readAbout(id);
 }
 
 // --- Form ----------------------------------------------------------------
@@ -339,6 +344,90 @@ function renderPanel() {
   if (showDetails) renderDetails(item);
 }
 
+// --- Further reading -----------------------------------------------------
+
+const titleOf = (entry) => knownArticle(entry)?.title ?? (entry.article || entry.title);
+const sameTitle = (a, b) => a.replace(/’/g, "'").toLowerCase() === b.replace(/’/g, "'").toLowerCase();
+// On small screens the article lies over the timeline and the form.
+const uncover = () => { if (matchMedia('(max-width: 1100px)').matches) reader.close(); };
+
+const reader = createReader($('#reader'), {
+  findItem: ({ title, wikidataId }) => items.find((item) =>
+    (wikidataId && item.source?.id === wikidataId) || sameTitle(titleOf(item), title)),
+  onAdd: ({ missing: _, ...values }) => addItem(values),
+  onEdit(candidate) {
+    uncover();
+    fillForm(candidate);
+  },
+  onShow(item) {
+    uncover();
+    arrangements[groupBy].hidden.delete(item[groupBy]);
+    refresh();
+    select(item.id);
+    timeline.reveal(item.id);
+  },
+  onClose: () => ($('#details .read-more') ?? $('#timeline [tabindex="0"]'))?.focus(),
+});
+
+/** With an article open, selecting another entry opens the one about that. */
+async function readAbout(id) {
+  const item = items.find((i) => i.id === id);
+  if (!item) return;
+  const article = await articleFor(item).catch(() => null);
+  if (article && selectedId === id && reader.isOpen()) reader.open(article.title);
+}
+
+const articlePicker = createArticlePicker($('#article-dialog'), {
+  onPick(entry, article) {
+    const setArticle = (value) => setItems(items.map((i) => (i.id === entry.id ? { ...i, article: value } : i)));
+    const previous = items.find((i) => i.id === entry.id)?.article ?? null;
+    setArticle(article);
+    if (article && reader.isOpen()) reader.open(article);
+    notify(article ? `“${entry.title}” now links to “${article}”.` : `“${entry.title}” has no article now.`,
+      () => setArticle(previous));
+  },
+});
+
+/** A short introduction to the entry from Wikipedia, filled in once it arrives. */
+function articlePreview(item) {
+  const section = h('section', { className: 'article-preview' });
+  const button = (textContent, className, onclick) => h('button', { type: 'button', textContent, className, onclick });
+  const choose = (text) => button(text, 'link', () => articlePicker.show(item));
+  const title = () => h('h3', { textContent: 'Wikipedia' });
+  const show = (article) => section.replaceChildren(...(article ? [
+    title(),
+    article.guess || !sameTitle(article.title, item.title)
+      ? h('p', { className: 'muted', textContent: `${article.guess ? 'Closest match' : 'Article'}: ${article.title}` }) : null,
+    h('div', { className: 'extract' },
+      article.image ? h('img', { src: article.image, alt: '' }) : null,
+      h('p', { textContent: article.extract || article.description })),
+    h('div', { className: 'actions' },
+      button('Read more', 'read-more', () => reader.open(article.title, { focus: true })),
+      choose('Wrong article?')),
+  ] : [
+    title(),
+    h('p', { className: 'muted', textContent: item.article === '' ? 'No article chosen.' : 'No article found.' }),
+    h('p', {}, choose('Choose an article')),
+  ]).filter(Boolean));
+
+  const known = knownArticle(item);
+  if (known !== undefined) {
+    show(known);
+    return section;
+  }
+  section.append(title(), h('p', { className: 'muted', textContent: 'Looking for an article…' }));
+  const load = async () => {
+    if (!section.isConnected) return; // moved on to another entry already
+    try {
+      show(await articleFor(item));
+    } catch (error) {
+      section.replaceChildren(title(), h('p', { className: 'muted', textContent: error.message }), button('Try again', 'link', load));
+    }
+  };
+  setTimeout(load, 250); // clicking through entries quickly shouldn't ask for each one
+  return section;
+}
+
 function renderDetails(item) {
   const { during, before, after } = relate(item, items.filter(isVisible));
   const section = (title, entries, emptyText) => {
@@ -367,7 +456,7 @@ function renderDetails(item) {
     ...(item.description ? [h('p', { textContent: item.description })] : []),
     ...(item.source?.url ? [h('p', { className: 'links' },
       ...[['Wikipedia', item.source.wikipedia], [item.source.name, item.source.url]]
-        .filter(([, href]) => href)
+        .filter(([, href]) => /^https:\/\//.test(href)) // timelines come from anyone, so trust no other links
         .map(([text, href]) => h('a', { href, textContent: text, target: '_blank', rel: 'noopener' })))] : []),
     isAiDraft(item) ? h('p', { className: 'muted', textContent: 'Drafted by AI. Check the dates and facts before relying on them.' }) : null,
     h('div', { className: 'actions' },
@@ -375,6 +464,7 @@ function renderDetails(item) {
       button('Delete', '', () => remove(item)),
       button('Close', 'quiet', () => select(null))),
     ...[
+      articlePreview(item),
       section('At the same time', during, 'Nothing else on the timeline overlaps with this.'),
       section('Just before', before),
       section('Just after', after),
@@ -488,6 +578,7 @@ function confirmDiscard() {
 
 /** Replace everything on screen with a timeline. */
 function load({ meta: nextMeta, entries, groupBy: nextGroupBy, arrangements: nextArrangements, view }) {
+  reader.close();
   if (editingId) stopEditing();
   resetForm();
   selectedId = null;
