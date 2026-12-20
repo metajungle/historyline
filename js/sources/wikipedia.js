@@ -79,6 +79,23 @@ export const searchArticles = remember(async (text) => {
     .map(({ title, description = '' }) => ({ title, description }));
 });
 
+/** The Wikidata id of each article, as a Map by title. At most 50 titles. Redirects are followed. */
+export async function resolveTitles(titles) {
+  const data = await query({
+    action: 'query', titles: titles.join('|'), redirects: '1', prop: 'pageprops', ppprop: 'wikibase_item',
+  });
+  const { normalized = [], redirects = [], pages = [] } = data?.query ?? {};
+  const leadsTo = new Map([...normalized, ...redirects].map(({ from, to }) => [from, to]));
+  const idOf = new Map(pages.map((page) => [page.title, page.pageprops?.wikibase_item]));
+  const ids = new Map();
+  for (const title of titles) {
+    let target = title;
+    for (let hops = 0; leadsTo.has(target) && hops < 5; hops++) target = leadsTo.get(target);
+    if (idOf.get(target)) ids.set(title, idOf.get(target));
+  }
+  return ids;
+}
+
 /**
  * A whole article: { title, html, wikidataId }, or null. The HTML is not yet
  * safe to show: see clean.js. This is the address Wikimedia asks apps to use

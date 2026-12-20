@@ -108,6 +108,33 @@ function copyChildren(from, to) {
   }
 }
 
+/** Remove what isn't part of the article's own text. */
+function strip(root) {
+  for (const node of root.querySelectorAll(DROP)) node.remove();
+  for (const section of root.querySelectorAll('section')) {
+    const heading = section.firstElementChild;
+    if (heading?.localName === 'h2' && END_SECTIONS.test(heading.textContent.trim())) section.remove();
+  }
+}
+
+/**
+ * The other articles this one links to, in order of appearance:
+ * [{ title, mentions, lead }], `lead` being true for those in its introduction.
+ */
+export function articleLinks(html) {
+  const root = new DOMParser().parseFromString(html, 'text/html').body;
+  strip(root);
+  for (const box of root.querySelectorAll('.infobox')) box.remove();
+  const links = new Map();
+  for (const node of root.querySelectorAll('a[href]')) {
+    const title = makeLink(node)?.dataset.article;
+    if (!title) continue;
+    if (!links.has(title)) links.set(title, { title, mentions: 0, lead: !!node.closest('section[data-mw-section-id="0"]') });
+    links.get(title).mentions++;
+  }
+  return [...links.values()];
+}
+
 /** Clean an article. Returns { content, sections: [{ id, title }] }, `content` being a fragment. */
 export function cleanArticle(html) {
   const source = new DOMParser().parseFromString(html, 'text/html'); // inert: runs and loads nothing
@@ -115,12 +142,7 @@ export function cleanArticle(html) {
   const portrait = [...root.querySelectorAll('.infobox img')]
     .find((img) => parseInt(img.getAttribute('width'), 10) >= 120);
   const portraitLink = portrait?.closest('a');
-  for (const node of root.querySelectorAll(DROP)) node.remove();
-
-  for (const section of root.querySelectorAll('section')) {
-    const heading = section.firstElementChild;
-    if (heading?.localName === 'h2' && END_SECTIONS.test(heading.textContent.trim())) section.remove();
-  }
+  strip(root);
 
   const content = document.createDocumentFragment();
   const lead = portrait && makeImage(portrait);

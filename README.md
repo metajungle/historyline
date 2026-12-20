@@ -6,6 +6,8 @@ A browser app for seeing how historical events, people and epochs line up in tim
 - **Adding entries:** search Wikidata, pick from a starter set, or enter your own. Dates can be as exact as you know them: `14 July 1789`, `May 1453`, `44 BC`, `c. 1350`.
 - **Create with AI:** describe a topic, copy the prompt into any AI chatbot and paste its reply back. It opens as an unsaved draft to check and refine. The app itself never contacts an AI, so this needs no account or key.
 - **Further reading:** selecting an entry shows an introduction from Wikipedia. *Read more* opens the whole article next to the timeline, where links to other articles open too, and what they are about can be added. If the wrong article was found, choose another; the choice is saved with the timeline.
+- **Related:** an entry's *Related* list suggests connected events, people and epochs to add, from the links in its Wikipedia article and its relations in Wikidata.
+- **Meanwhile:** a collection of who ruled major realms and which major wars were fought, from about 1450 to 1900, to set a timeline in its wider world. Wars are listed under the regions where they were fought. Browse it for the period on screen, the whole timeline or the selected entry, filter it by region, search it, and add rulers one at a time or a whole realm at once. It comes from `data/meanwhile.json`, which `python3 scripts/meanwhile.py` rebuilds from Wikidata; look over the changes before committing them.
 - **Keyboard:** press `?` for the list of shortcuts.
 - **Saving:** timelines are saved online in Supabase and are public. Only the browser that created a timeline can change or delete it; anyone else can save a copy.
 

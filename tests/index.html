@@ -5,12 +5,14 @@
 <script type="module">
 import { parseDate, formatDate, dateAt, position, dateRange, gapBetween } from '../js/dates.js';
 import { packLanes, ticks } from '../js/layout.js';
-import { relate, groupItems, moveLane, isPoint } from '../js/items.js';
+import { relate, groupItems, moveLane, isPoint, itemRange as itemRange_ } from '../js/items.js';
 import { SAMPLE } from '../js/sample.js';
 import { toCandidate } from '../js/sources/wikidata.js';
 import { toDocument, fromDocument } from '../js/documents.js';
 import { buildPrompt, isAiDraft, parseReply } from '../js/ai.js';
-import { cleanArticle } from '../js/clean.js';
+import { articleLinks, cleanArticle } from '../js/clean.js';
+import { findRelated, score } from '../js/related.js';
+import { filterMeanwhile } from '../js/meanwhile.js';
 import { articleFor, fetchArticle, knownArticle, titleFromUrl } from '../js/sources/wikipedia.js';
 import { summarize, timeAgo } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
@@ -220,6 +222,73 @@ eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%
   window.fetch = real;
   const kept = fromDocument(JSON.parse(JSON.stringify(toDocument({ meta: {}, items: [{ ...items[0], article: 'Chosen' }, { ...items[0], article: '' }, items[0]], groupBy: 'type', arrangements: {}, view: {} }))));
   eq('article: the choice is saved', kept.entries.map((e) => e.article), ['Chosen', '', null]);
+}
+
+// Suggesting related entries, with made-up answers
+{
+  const html = `<body><section data-mw-section-id="0"><table class="infobox"><tr><td><a href="./Boxed">x</a></td></tr></table>
+    <p><a href="./Battle">b</a> <a href="./Old_empire">o</a> <a href="./Place">p</a></p></section>
+    <section><h2 id="A">A</h2><p><a href="./The_battle">b</a> <a href="./Battle#x">b</a> <a href="./Onstage">n</a></p></section>
+    <section><h2 id="R">References</h2><p><a href="./Cited">c</a></p></section></body>`;
+  eq('related: links', articleLinks(html).map((l) => [l.title, l.mentions, l.lead]), [['Battle', 2, true], ['Old empire', 1, true], ['Place', 1, true], ['The battle', 1, false], ['Onstage', 1, false]]);
+
+  const war = { start: d('1618'), end: d('1648') };
+  const at = (start, end) => ({ start: d(start), end: d(end) });
+  eq('related: what outlasts the entry comes last', score(at('1620', '1625'), war, { mentions: 2 }) > score(at('900', '1806'), war, { mentions: 12 }), true);
+  eq('related: nearer in time comes first', score(at('1650', '1655'), war, { mentions: 1 }) > score(at('1850', '1855'), war, { mentions: 1 }), true);
+
+  const time = (y) => [{ rank: 'normal', mainsnak: { snaktype: 'value', datavalue: { value: { time: `+${y}-01-01T00:00:00Z`, precision: 9 } } } }];
+  const link = (id) => ({ rank: 'normal', mainsnak: { snaktype: 'value', datatype: 'wikibase-item', datavalue: { value: { id } } } });
+  const entity = (id, label, claims, page = label) => [id, { id, labels: { en: { value: label } }, descriptions: {}, claims, sitelinks: page ? { enwiki: { url: `https://en.wikipedia.org/wiki/${page.replace(/ /g, '_')}` } } : {} }];
+  const all = Object.fromEntries([
+    entity('Q1', 'War', { P156: [link('Q5')], P527: [link('Q2'), link('Q6')] }),
+    entity('Q2', 'Battle', { P585: time(1631) }), entity('Q3', 'Old empire', { P580: time(1000), P582: time(1806) }),
+    entity('Q4', 'Place', {}), entity('Q5', 'Next war', { P585: time(1650) }), entity('Q6', 'No article', { P585: time(1630) }, null),
+    entity('Q7', 'Onstage', { P585: time(1640) })]);
+  const titles = { Battle: 'Q2', 'Old empire': 'Q3', Place: 'Q4', Onstage: 'Q7' };
+  const real = window.fetch;
+  let fail = false;
+  window.fetch = async (address) => {
+    const { pathname, searchParams: q } = new URL(address);
+    if (pathname.includes('/summary/')) return Response.json({ title: 'War', wikibase_item: 'Q1' });
+    if (pathname.includes('/html/')) return new Response(html);
+    if (q.get('action') === 'query') return Response.json({ query: { redirects: [{ from: 'The battle', to: 'Battle' }], pages: q.get('titles').split('|').filter((t) => titles[t]).map((t) => ({ title: t, pageprops: { wikibase_item: titles[t] } })) } });
+    if (q.get('action') === 'wbgetentities') {
+      if (fail) return new Response('', { status: 429 });
+      return Response.json({ entities: Object.fromEntries(q.get('ids').split('|').map((id) => [id, all[id]])) });
+    }
+    return Response.json({ results: { bindings: [] } });
+  };
+  const next = await findRelated(war, 'War of tests', (c) => c.title === 'Onstage');
+  fail = true;
+  eq('related: a failure is reported', await next().then(() => 'fine', () => 'failed'), 'failed');
+  fail = false;
+  eq('related: best first, dated, with reasons, and after a failure', (await next()).map((r) => [r.candidate.title, r.reason]), [['Battle', 'Part of this'], ['Next war', 'Came after'], ['Old empire', 'Mentioned in the article']]);
+  eq('related: then nothing', await next(), []);
+  window.fetch = real;
+}
+
+// Filtering Meanwhile
+{
+  const data = { from: 1450, to: 1900,
+    realms: [
+      { name: 'Japan', region: 'Asia', rulers: [['Q1', 'Ieyasu', 1603, 1605], ['Q2', 'Hidetada', 1605, 1623], ['Q3', 'Iemitsu', 1623, 1651]] },
+      { name: 'France', region: 'Europe', rulers: [['Q4', 'Louis XIII', 1610, 1643], ['Q5', 'Louis XIV', 1643, 1715]] },
+      { name: 'Mughal India', region: 'Asia', rulers: [['Q10', 'Akbar', 1556, 1605]] },
+      { name: 'Inca', region: 'Americas', rulers: [['Q6', 'Atahualpa', 1532, 1533]] }],
+    wars: [['Q7', 'Small war', 1620, 1625, 31, ['Asia']], ['Q8', 'Big war', 1618, 1648, 133, ['Europe', 'Americas']], ['Q9', 'Later war', 1700, 1721, 79, []]] };
+  const span = (a, b) => itemRange_({ start: d(a), end: d(b) });
+  const names = (found) => [found.realms.map((r) => [r.name, r.rulers.map((x) => x.title)]), found.wars.map((w) => w.title)];
+  eq('meanwhile: a period, by region then time', names(filterMeanwhile(data, { range: span('1618', '1648') })),
+    [[['France', ['Louis XIII', 'Louis XIV']], ['Japan', ['Hidetada', 'Iemitsu']]], ['Small war', 'Big war']]);
+  eq('meanwhile: a single day counts its whole year', names(filterMeanwhile(data, { range: span('14 July 1605', '14 July 1605'), wars: false })),
+    [[['Japan', ['Ieyasu', 'Hidetada']], ['Mughal India', ['Akbar']]], []]);
+  eq('meanwhile: searching ignores case, accents and period', names(filterMeanwhile(data, { text: 'MUGHAL' })), [[['Mughal India', ['Akbar']]], []]);
+  eq('meanwhile: every word must match', names(filterMeanwhile(data, { text: 'japan ie' })), [[['Japan', ['Ieyasu', 'Iemitsu']]], []]);
+  eq('meanwhile: wars by where they were fought, and those with no region always',
+    filterMeanwhile(data, { regions: ['Americas'], rulers: false }).wars.map((w) => [w.title, w.region]),
+    [['Big war', 'Europe'], ['Later war', '']]);
+  eq('meanwhile: regions and kinds', names(filterMeanwhile(data, { range: span('1500', '1900'), regions: ['Americas'], wars: false })), [[['Inca', ['Atahualpa']]], []]);
 }
 
 document.querySelector('#out').textContent = `${failed ? failed + ' FAILED' : 'All passed'} (${lines.length})\n\n${lines.join('\n')}`;

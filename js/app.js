@@ -8,8 +8,12 @@ import { createAiDialog } from './ai-dialog.js';
 import { createGallery } from './gallery.js';
 import { createArticlePicker } from './article-picker.js';
 import { createReader } from './reader.js';
+import { loadMeanwhile } from './meanwhile.js';
+import { createRelatedList } from './related-list.js';
+import { createMeanwhile } from './meanwhile-picker.js';
 import { createSearch } from './search.js';
-import { articleFor, knownArticle } from './sources/wikipedia.js';
+import { articleFor, knownArticle, titleFromUrl } from './sources/wikipedia.js';
+import { fetchCandidates, placeCandidates } from './sources/wikidata.js';
 import { store } from './store/index.js';
 import { forgetLegacy, legacyTimelines } from './store/legacy.js';
 import { createStarter } from './starter.js';
@@ -93,6 +97,7 @@ function refresh() {
   timeline.setSelected(selectedId);
   search.refresh();
   starter.refresh();
+  meanwhile.refresh();
   reader.refresh();
   renderHiddenLanes(lanes.filter((lane) => hidden.has(lane.key)));
   renderPanel();
@@ -270,14 +275,14 @@ function addItem(values) {
   return addItems([values]);
 }
 
-/** Add entries in one step, with one notice that can undo them all. */
-function addItems(list) {
+/** Add entries in one step, with one notice that can undo them all. `note` is added to the notice. */
+function addItems(list, note = '') {
   const added = list.map((values) => ({ id: String(nextId++), ...values }));
   for (const item of added) arrangements[groupBy].hidden.delete(item[groupBy]); // never add into a hidden lane
   const ids = new Set(added.map((item) => item.id));
   setItems([...items, ...added]);
   notify(
-    added.length === 1 ? `Added “${added[0].title}”.` : `Added ${added.length} entries.`,
+    (added.length === 1 ? `Added “${added[0].title}”.` : `Added ${added.length} entries.`) + note,
     () => setItems(items.filter((item) => !ids.has(item.id))),
   );
   if (added.length === 1) {
@@ -351,9 +356,19 @@ const sameTitle = (a, b) => a.replace(/’/g, "'").toLowerCase() === b.replace(/
 // On small screens the article lies over the timeline and the form.
 const uncover = () => { if (matchMedia('(max-width: 1100px)').matches) reader.close(); };
 
+/** The entry an article is about, if it is on the timeline. */
+const findItem = ({ title, wikidataId }) => items.find((item) =>
+  (wikidataId && item.source?.id === wikidataId) || sameTitle(titleOf(item), title));
+
+function showItem(item) {
+  arrangements[groupBy].hidden.delete(item[groupBy]);
+  refresh();
+  select(item.id);
+  timeline.reveal(item.id);
+}
+
 const reader = createReader($('#reader'), {
-  findItem: ({ title, wikidataId }) => items.find((item) =>
-    (wikidataId && item.source?.id === wikidataId) || sameTitle(titleOf(item), title)),
+  findItem,
   onAdd: ({ missing: _, ...values }) => addItem(values),
   onEdit(candidate) {
     uncover();
@@ -361,10 +376,7 @@ const reader = createReader($('#reader'), {
   },
   onShow(item) {
     uncover();
-    arrangements[groupBy].hidden.delete(item[groupBy]);
-    refresh();
-    select(item.id);
-    timeline.reveal(item.id);
+    showItem(item);
   },
   onClose: () => ($('#details .read-more') ?? $('#timeline [tabindex="0"]'))?.focus(),
 });
@@ -428,6 +440,101 @@ function articlePreview(item) {
   return section;
 }
 
+// The "Related" lists, kept while a timeline is open so that going back to an
+// entry, or adding a suggestion, doesn't lose them.
+const relatedLists = new Map();
+
+function relatedList(item) {
+  // A different article means different connections.
+  const key = JSON.stringify([item.id, item.article ?? null, item.title]);
+  if (!relatedLists.has(key)) {
+    const find = (candidate) => findItem({
+      title: titleFromUrl(candidate.source.wikipedia) ?? candidate.title, wikidataId: candidate.source.id,
+    });
+    relatedLists.set(key, createRelatedList(item, {
+      articleOf: async () => (await articleFor(item))?.title ?? null,
+      isAdded: (candidate) => !!find(candidate),
+      onAdd: ({ missing: _, ...values }) => addItem(values),
+      onShow: (candidate) => showItem(find(candidate)),
+      onRead: (title) => reader.open(title, { focus: true }),
+      onPreview: (candidate) => preview(candidate, { pan: false }),
+      onHelp: () => showHelp('related'),
+    }));
+  }
+  const list = relatedLists.get(key);
+  list.refresh();
+  return list.node;
+}
+
+const byYears = ({ start, end }) => ({
+  start: { year: start, month: null, day: null }, end: { year: end, month: 12, day: 31 },
+});
+
+/** Add rulers and wars from Meanwhile, with what Wikidata knows about them. */
+async function addRecords(records) {
+  const found = [];
+  try {
+    for (let i = 0; i < records.length; i += 50) found.push(...await fetchCandidates(records.slice(i, i + 50).map((r) => r.id)));
+    await placeCandidates(found.filter((candidate) => !records.find((r) => r.id === candidate.source.id)?.region));
+  } catch (error) {
+    notify(`Couldn’t add ${records.length === 1 ? `“${records[0].title}”` : 'them'}. ${error.message}`);
+    return;
+  }
+  const byId = new Map(found.map((candidate) => [candidate.source.id, candidate]));
+  const ready = [];
+  const incomplete = [];
+  for (const record of records) {
+    const candidate = byId.get(record.id);
+    if (!candidate) continue;
+    const values = { ...candidate, region: record.region || candidate.region };
+    (candidate.missing ? incomplete : ready).push(values);
+  }
+  if (records.length === 1 && incomplete.length) {
+    meanwhile.close();
+    fillForm(incomplete[0]);
+    return;
+  }
+  const left = records.length - ready.length;
+  const note = left ? ` ${left} couldn’t be: Wikidata lacks their dates.` : '';
+  if (ready.length) addItems(ready.map(({ missing: _, ...values }) => values), note);
+  else notify(`Couldn’t add ${records.length === 1 ? `“${records[0].title}”` : 'them'}: Wikidata lacks the dates.`);
+}
+
+// The "?" buttons' explanations, from the <template>s in index.html.
+// Pop-ups that only show information also close with a click outside them,
+// as long as the press began outside too, so that selecting text doesn't.
+for (const dialog of document.querySelectorAll('#help-dialog, #shortcuts-dialog, #about-dialog')) {
+  const outside = (e) => {
+    const box = dialog.getBoundingClientRect();
+    return e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { pressedOutside = e.target === dialog && outside(e); });
+  dialog.addEventListener('click', (e) => {
+    if (pressedOutside && e.target === dialog && outside(e)) dialog.close();
+    pressedOutside = false;
+  });
+}
+
+async function showHelp(topic) {
+  const dialog = $('#help-dialog');
+  const [title, ...body] = $(`#help-${topic}`).content.cloneNode(true).children;
+  $('#help-title').textContent = title.textContent;
+  $('#help-body').replaceChildren(...body);
+  dialog.showModal();
+  const realms = $('#help-body .help-realms');
+  if (realms) {
+    try {
+      const data = await loadMeanwhile();
+      realms.textContent = `Realms: ${data.realms.map((realm) => realm.name).join(', ')}.`;
+    } catch {
+      realms.remove();
+    }
+  }
+}
+
+let detailsId = null; // the entry the panel shows
+
 function renderDetails(item) {
   const { during, before, after } = relate(item, items.filter(isVisible));
   const section = (title, entries, emptyText) => {
@@ -449,6 +556,8 @@ function renderDetails(item) {
   const button = (textContent, className, onclick) =>
     h('button', { type: 'button', textContent, className, onclick });
 
+  const focused = $('#details').contains(document.activeElement) ? document.activeElement : null;
+  const { scrollTop } = $('#panel');
   $('#details').replaceChildren(...[
     h('p', { className: 'muted', textContent: [TYPES[item.type].label, item.region, item.theme].filter(Boolean).join(' · ') }),
     h('h2', { textContent: item.title }),
@@ -465,6 +574,8 @@ function renderDetails(item) {
       button('Close', 'quiet', () => select(null))),
     ...[
       articlePreview(item),
+      relatedList(item),
+      h('p', { className: 'meanwhile-link' }, button('Meanwhile at this time', 'link', () => meanwhile.open('selected'))),
       section('At the same time', during, 'Nothing else on the timeline overlaps with this.'),
       section('Just before', before),
       section('Just after', after),
@@ -472,7 +583,10 @@ function renderDetails(item) {
         : h('p', { className: 'muted', textContent: 'Entries in hidden lanes are left out.' }),
     ],
   ].filter(Boolean));
-  $('#panel').scrollTop = 0;
+  // Stay in place when only the timeline around the entry has changed.
+  $('#panel').scrollTop = item.id === detailsId ? scrollTop : 0;
+  if (focused?.isConnected) focused.focus({ preventScroll: true });
+  detailsId = item.id;
 }
 
 function remove(item) {
@@ -542,6 +656,20 @@ const starter = createStarter($('#starter'), {
   onShow: showAdded,
   isAdded: (candidate) => !!fromSource(candidate),
 });
+const meanwhile = createMeanwhile($('#meanwhile'), {
+  periods: {
+    screen: () => { const { start, span } = timeline.getView(); return [start, start + span]; },
+    timeline: () => (items.length ? [
+      Math.min(...items.map((item) => itemRange(item)[0])),
+      Math.max(...items.map((item) => itemRange(item)[1]))] : null),
+    selected: () => { const item = items.find((i) => i.id === selectedId); return item ? itemRange(item) : null; },
+  },
+  isAdded: (record) => !!findItem({ title: record.title, wikidataId: record.id }),
+  onAdd: addRecords,
+  onShow: (record) => showItem(findItem({ title: record.title, wikidataId: record.id })),
+  onPreview: (record, { pan }) => preview(record && byYears(record), { pan }),
+  onHelp: () => showHelp('meanwhile'),
+});
 const search = createSearch($('#search'), {
   onPreview: preview,
   onAdd: ({ missing: _, ...values }) => addItem(values),
@@ -579,6 +707,7 @@ function confirmDiscard() {
 /** Replace everything on screen with a timeline. */
 function load({ meta: nextMeta, entries, groupBy: nextGroupBy, arrangements: nextArrangements, view }) {
   reader.close();
+  relatedLists.clear();
   if (editingId) stopEditing();
   resetForm();
   selectedId = null;

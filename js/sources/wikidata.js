@@ -13,7 +13,13 @@ const SPARQL = 'https://query.wikidata.org/sparql';
 
 async function get(url, params, signal) {
   const query = new URLSearchParams({ format: 'json', origin: '*', ...params });
-  const response = await fetch(`${url}?${query}`, { headers: WIKIMEDIA_HEADERS, signal });
+  let response;
+  try {
+    response = await fetch(`${url}?${query}`, { headers: WIKIMEDIA_HEADERS, signal });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Wikidata couldn’t be reached.');
+  }
   if (!response.ok) throw new Error(`Wikidata answered ${response.status}`);
   return response.json();
 }
@@ -208,6 +214,33 @@ export async function fetchCandidate(id, signal) {
   const [entity] = await fetchEntities([id], signal);
   if (!entity || !isHistory(entity)) return null;
   return toCandidate(entity, await continentsFor([entity], signal));
+}
+
+/** What the given properties of an entity point to: [{ property, id }]. */
+export async function fetchRelations(id, properties) {
+  const [entity] = await fetchEntities([id]);
+  if (!entity) return [];
+  return properties.flatMap((property) => best(entity, property)
+    .filter((statement) => statement.mainsnak.datatype === 'wikibase-item')
+    .map((statement) => ({ property, id: statement.mainsnak.datavalue.value.id })));
+}
+
+const entityOf = new WeakMap(); // the entity each candidate below was made from
+
+/** Candidates for up to 50 entities. Regions known only by country are left to placeCandidates(). */
+export async function fetchCandidates(ids) {
+  return (await fetchEntities(ids)).filter(isHistory).map((entity) => {
+    const candidate = toCandidate(entity);
+    entityOf.set(candidate, entity);
+    return candidate;
+  });
+}
+
+/** Fill in the regions of candidates from fetchCandidates() that don't have one yet. */
+export async function placeCandidates(candidates) {
+  const unplaced = candidates.filter((candidate) => !candidate.region && entityOf.has(candidate));
+  const continents = await continentsFor(unplaced.map((candidate) => entityOf.get(candidate)));
+  for (const candidate of unplaced) candidate.region = toCandidate(entityOf.get(candidate), continents).region;
 }
 
 /**

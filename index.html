@@ -49,6 +49,27 @@
         <div class="starter-groups"></div>
       </div>
     </div>
+    <div class="starter" id="meanwhile">
+      <button type="button" aria-expanded="false" aria-controls="meanwhile-popup">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.2 2 2.2 12 0 14M10 3c-2.2 2-2.2 12 0 14"/>
+        </svg>
+        Meanwhile
+      </button>
+      <div class="starter-popup meanwhile-popup" id="meanwhile-popup" role="dialog" aria-label="Meanwhile in the world" hidden>
+        <div class="meanwhile-controls">
+          <div class="meanwhile-intro">
+            <p class="starter-intro">Rulers of major realms and major wars, about 1450–1900, to show what else was going on. Click one to add it.</p>
+            <button type="button" class="fold-help" aria-label="How Meanwhile works">?</button>
+          </div>
+          <input type="search" aria-label="Search rulers, realms and wars" placeholder="Search rulers, realms and wars…" autocomplete="off" spellcheck="false">
+          <div class="segmented meanwhile-period" role="radiogroup" aria-label="Period"></div>
+          <div class="meanwhile-filters" aria-label="Show"></div>
+          <p class="meanwhile-summary muted" role="status"></p>
+        </div>
+        <div class="meanwhile-results"></div>
+      </div>
+    </div>
     <div class="toolbar timeline-tools">
       <div class="lanes-by" role="radiogroup" aria-labelledby="lanes-by-label">
         <span id="lanes-by-label">Lanes by</span>
@@ -265,6 +286,37 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <form method="dialog">
+      <h2 id="help-title"></h2>
+      <div id="help-body"></div>
+      <div class="actions"><button>Close</button></div>
+    </form>
+  </dialog>
+  <template id="help-related">
+    <h2>How Related works</h2>
+    <p>The suggestions come from the entry’s Wikipedia article and from Wikidata, the database behind Wikipedia. Only things with dates are suggested, so that they can go on the timeline.</p>
+    <p>They are ordered by how connected they seem to the entry, which adds up:</p>
+    <ul>
+      <li><strong>A relation in Wikidata</strong>, such as a cause, a result, what came before or after, or a family member. Stronger relations count more.</li>
+      <li><strong>How often the article links to it</strong>, and whether it does so in its introduction.</li>
+      <li><strong>How close it is in time.</strong> Overlapping counts most; centuries apart counts against it.</li>
+    </ul>
+    <p>Things that far outlast the entry, such as empires, are moved down. Each suggestion shows its strongest reason only.</p>
+    <p class="muted">The order says how connected something is, not how important it is.</p>
+  </template>
+  <template id="help-meanwhile">
+    <h2>How Meanwhile works</h2>
+    <p>It lists who ruled some of the world’s major realms, and which major wars were fought, to set a timeline in its wider world. It shows the period on screen, the whole timeline or the selected entry; a search looks through all of it. Click one to add it, or add a whole realm at once, and point at one to see where it lies on the timeline.</p>
+    <ul>
+      <li><strong>Rulers</strong> are those of a fixed set of realms, from Wikidata. Where Wikidata has no ruler for a time, there is a gap, such as Russia from 1462 to 1505. Persia after 1736 and Oceania aren’t included yet.</li>
+      <li><strong>Major wars</strong> are those with Wikipedia articles in at least 30 languages. Series of wars lasting over a century are left out. Each war is listed under the regions where it was fought, worked out from where Wikidata says it took place and who fought in it, and set by hand where that was wrong, such as for wars fought in Africa and Asia by European powers.</li>
+    </ul>
+    <p class="help-realms muted"></p>
+    <p class="muted">It covers about 1450 to 1900 for now. Rulers are added as people, from birth to death.</p>
+    <p><strong>A note on bias.</strong> Any ready-made list is biased. This is one of many that could be made, here to help you get started, not to represent the world. Add whatever your timeline needs.</p>
+  </template>
 
   <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title">
     <form method="dialog">
