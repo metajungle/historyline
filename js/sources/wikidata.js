@@ -5,16 +5,15 @@
 // they are (day, month, year, decade...) and which calendar they are in, which
 // the app's date model can keep.
 
+import { WIKIMEDIA_HEADERS } from '../config.js';
 import { daysInMonth, today } from '../dates.js';
 
 const API = 'https://www.wikidata.org/w/api.php';
 const SPARQL = 'https://query.wikidata.org/sparql';
-// Wikimedia asks API clients to identify themselves.
-const HEADERS = { 'Api-User-Agent': 'HistoryTimeline/0.1 (prototype)' };
 
 async function get(url, params, signal) {
   const query = new URLSearchParams({ format: 'json', origin: '*', ...params });
-  const response = await fetch(`${url}?${query}`, { headers: HEADERS, signal });
+  const response = await fetch(`${url}?${query}`, { headers: WIKIMEDIA_HEADERS, signal });
   if (!response.ok) throw new Error(`Wikidata answered ${response.status}`);
   return response.json();
 }

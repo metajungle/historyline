@@ -4,13 +4,15 @@
 // Browsers may call these directly, but too many requests in a short time are
 // refused, so everything is fetched on demand and kept while the app is open.
 
+import { WIKIMEDIA_HEADERS } from '../config.js';
+
 const SITE = 'https://en.wikipedia.org';
 const API = `${SITE}/w/api.php`;
 const SUMMARY = `${SITE}/api/rest_v1/page/summary/`;
-// Wikimedia asks API clients to identify themselves.
-const HEADERS = { 'Api-User-Agent': 'HistoryTimeline/0.1 (prototype)' };
+const HTML = `${SITE}/api/rest_v1/page/html/`;
 
-export const articleUrl = (title) => `${SITE}/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+const pathOf = (title) => encodeURIComponent(title.replace(/ /g, '_'));
+export const articleUrl = (title) => `${SITE}/wiki/${pathOf(title)}`;
 
 /** The article title in a link to English Wikipedia, or null. */
 export function titleFromUrl(url) {
@@ -23,17 +25,17 @@ export function titleFromUrl(url) {
   }
 }
 
-async function request(url) {
+async function request(url, format = 'json') {
   let response;
   try {
-    response = await fetch(url, { headers: HEADERS });
+    response = await fetch(url, { headers: WIKIMEDIA_HEADERS });
   } catch {
     throw new Error('Wikipedia couldn’t be reached.');
   }
   if (response.status === 400 || response.status === 404) return null; // no such title
   if (response.status === 429) throw new Error('Wikipedia is limiting requests. Wait a moment, then try again.');
   if (!response.ok) throw new Error(`Wikipedia answered ${response.status}.`);
-  return response.json();
+  return response[format]();
 }
 
 const query = (params) =>
@@ -52,14 +54,15 @@ function remember(load) {
   };
 }
 
-/** { title, description, extract, image, ambiguous }, or null if there is no such article. */
+/** { title, description, extract, image, wikidataId, ambiguous }, or null if there is no such article. */
 export const fetchSummary = remember(async (title) => {
-  const data = await request(SUMMARY + encodeURIComponent(title.replace(/ /g, '_')));
+  const data = await request(SUMMARY + pathOf(title));
   return data && {
     title: data.title,
     description: data.description ?? '',
     extract: data.extract ?? '',
     image: data.thumbnail?.source ?? null,
+    wikidataId: data.wikibase_item ?? null,
     ambiguous: data.type === 'disambiguation',
   };
 });
@@ -76,18 +79,15 @@ export const searchArticles = remember(async (text) => {
     .map(({ title, description = '' }) => ({ title, description }));
 });
 
-/** A whole article: { title, html, wikidataId }, or null. The HTML is not yet safe to show: see clean.js. */
+/**
+ * A whole article: { title, html, wikidataId }, or null. The HTML is not yet
+ * safe to show: see clean.js. This is the address Wikimedia asks apps to use
+ * for whole articles, as its answers can be cached.
+ */
 export const fetchArticle = remember(async (title) => {
-  const data = await query({
-    action: 'parse', page: title, prop: 'text|properties', redirects: '1',
-    disableeditsection: '1', disabletoc: '1', maxage: '3600', smaxage: '3600',
-  });
-  if (data?.error && !['missingtitle', 'invalidtitle'].includes(data.error.code)) {
-    throw new Error('Wikipedia couldn’t show this article.');
-  }
-  return data?.parse
-    ? { title: data.parse.title, html: data.parse.text, wikidataId: data.parse.properties?.wikibase_item ?? null }
-    : null;
+  const summary = await fetchSummary(title); // also finds where a redirect leads
+  const html = summary && await request(HTML + pathOf(summary.title), 'text');
+  return html ? { title: summary.title, html, wikidataId: summary.wikidataId } : null;
 });
 
 // --- Which article belongs to an entry -------------------------------------

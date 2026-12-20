@@ -24,7 +24,8 @@ const IMAGES = /^https:\/\/((upload|thumb)\.wikimedia\.org|wikimedia\.org\/api\/
 const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
 
 function makeLink(node) {
-  const href = node.getAttribute('href') ?? '';
+  const href = node.getAttribute('href');
+  if (!href) return null; // the article's links to itself
   const link = document.createElement('a');
   if (href.startsWith('#')) {
     link.href = href;
@@ -32,9 +33,9 @@ function makeLink(node) {
     return link;
   }
   let url;
-  try { url = new URL(href, SITE); } catch { return null; }
+  try { url = new URL(href, `${SITE}/wiki/`); } catch { return null; } // most are like ./Title
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-  if (url.origin === SITE && url.pathname.startsWith('/w/')) return null; // articles that don't exist yet
+  if (url.origin === SITE && (url.pathname.startsWith('/w/') || url.searchParams.has('redlink'))) return null; // articles that don't exist yet
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.href = url.href;
@@ -107,23 +108,18 @@ function copyChildren(from, to) {
   }
 }
 
-const headingOf = (node) => (/^h[1-6]$/.test(node.localName) ? node
-  : node.classList.contains('mw-heading') ? node.querySelector('h1, h2, h3, h4, h5, h6') : null);
-
 /** Clean an article. Returns { content, sections: [{ id, title }] }, `content` being a fragment. */
 export function cleanArticle(html) {
   const source = new DOMParser().parseFromString(html, 'text/html'); // inert: runs and loads nothing
-  const root = source.querySelector('.mw-parser-output') ?? source.body;
+  const root = source.body;
   const portrait = [...root.querySelectorAll('.infobox img')]
     .find((img) => parseInt(img.getAttribute('width'), 10) >= 120);
   const portraitLink = portrait?.closest('a');
   for (const node of root.querySelectorAll(DROP)) node.remove();
 
-  let skipping = false;
-  for (const node of [...root.children]) {
-    const heading = headingOf(node);
-    if (heading?.localName === 'h2') skipping = END_SECTIONS.test(heading.textContent.trim());
-    if (skipping) node.remove();
+  for (const section of root.querySelectorAll('section')) {
+    const heading = section.firstElementChild;
+    if (heading?.localName === 'h2' && END_SECTIONS.test(heading.textContent.trim())) section.remove();
   }
 
   const content = document.createDocumentFragment();
