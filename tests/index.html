@@ -13,6 +13,7 @@ import { buildPrompt, isAiDraft, parseReply } from '../js/ai.js';
 import { articleLinks, cleanArticle } from '../js/clean.js';
 import { findRelated, score } from '../js/related.js';
 import { filterMeanwhile } from '../js/meanwhile.js';
+import { linkHash, parseLink } from '../js/permalink.js';
 import { articleFor, fetchArticle, knownArticle, titleFromUrl } from '../js/sources/wikipedia.js';
 import { summarize, timeAgo } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
@@ -266,6 +267,17 @@ eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%
   eq('related: best first, dated, with reasons, and after a failure', (await next()).map((r) => [r.candidate.title, r.reason]), [['Battle', 'Part of this'], ['Next war', 'Came after'], ['Old empire', 'Mentioned in the article']]);
   eq('related: then nothing', await next(), []);
   window.fetch = real;
+}
+
+// Links to a view
+{
+  const hash = linkHash('abc-1', { groupBy: 'theme', view: { start: 1610.123, span: 50 }, hidden: ['Religion & war', ''], selected: 'Q2487' });
+  eq('link: the view in the hash', hash, '#t/abc-1?by=theme&from=1610.12&to=1660.12&hide=Religion+%26+war&hide=&sel=Q2487');
+  eq('link: read back', parseLink(hash), { id: 'abc-1', view: { groupBy: 'theme', view: { start: 1610.12, span: 50 }, hidden: ['Religion & war', ''], selected: 'Q2487' } });
+  eq('link: a plain link has no view', parseLink('#t/abc-1'), { id: 'abc-1', view: null });
+  eq('link: BC years', parseLink(linkHash('x', { groupBy: 'type', view: { start: -500, span: 473 } })).view.view, { start: -500, span: 473 });
+  eq('link: bad years are left out', parseLink('#t/x?by=type&from=1700&to=1600').view.view, null);
+  eq('link: other hashes', [parseLink('#timelines'), parseLink('#t/%E0')], [null, null]);
 }
 
 // Filtering Meanwhile

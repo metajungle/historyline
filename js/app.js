@@ -17,6 +17,7 @@ import { fetchCandidates, placeCandidates } from './sources/wikidata.js';
 import { store } from './store/index.js';
 import { forgetLegacy, legacyTimelines } from './store/legacy.js';
 import { createStarter } from './starter.js';
+import { linkHash, parseLink } from './permalink.js';
 import { createTimeline } from './timeline.js';
 import { FORM_ORDER, GROUPINGS, TYPES } from './types.js';
 
@@ -727,6 +728,50 @@ function load({ meta: nextMeta, entries, groupBy: nextGroupBy, arrangements: nex
   renderDocStatus();
 }
 
+/** Show a view from a link: lanes, hidden lanes, years and selection. It isn't a change to save. */
+function applyView({ groupBy: nextGroupBy, view, hidden, selected }) {
+  if (GROUPINGS[nextGroupBy]) {
+    groupBy = nextGroupBy;
+    for (const input of document.querySelectorAll('input[name="grouping"]')) input.checked = input.value === groupBy;
+    arrangements[groupBy].hidden = new Set(hidden);
+  }
+  const item = selected && findItem({ title: selected, wikidataId: selected });
+  if (item) arrangements[groupBy].hidden.delete(item[groupBy]);
+  refresh();
+  timeline.scrollToTop();
+  if (view) timeline.setView(view);
+  if (item) select(item.id);
+}
+
+/** Copy a link to the timeline as it is shown now. */
+async function copyLink() {
+  if (!meta.id) {
+    notify('Save the timeline first, so that there is something to link to.');
+    return;
+  }
+  if (dirty && meta.editable !== false) {
+    notify('Save your changes first: a link shows the timeline as saved.');
+    return;
+  }
+  const selected = items.find((item) => item.id === selectedId);
+  const hash = linkHash(meta.id, {
+    groupBy,
+    view: timeline.getView(),
+    hidden: [...arrangements[groupBy].hidden],
+    selected: selected && (selected.source?.id ?? selected.title),
+  });
+  const url = new URL(hash, location.href).href;
+  history.replaceState(null, '', hash);
+  const note = dirty ? ' It shows the timeline as saved, without your changes.' : '';
+  try {
+    await navigator.clipboard.writeText(url);
+    notify(`Copied a link to this timeline, in this view.${note}`);
+  } catch {
+    prompt(`Copy this link to the timeline, in this view.${note}`, url);
+  }
+}
+$('#copy-link').addEventListener('click', copyLink);
+
 function startNew() {
   load({ meta: blankMeta(), entries: [], groupBy: 'type', arrangements: freshArrangements(), view: null });
 }
@@ -890,7 +935,7 @@ function showGallery(show) {
   }
 }
 
-async function openById(id) {
+async function openById(id, view = null) {
   if (!confirmDiscard()) {
     // Stay where we were.
     history.replaceState(null, '', meta.id ? `#t/${encodeURIComponent(meta.id)}` : location.pathname);
@@ -913,6 +958,7 @@ async function openById(id) {
   state.meta.editable = doc.editable !== false;
   showGallery(false);
   load(state);
+  if (view) applyView(view);
   if (state.skipped) notify(`${state.skipped} entries couldn’t be read and were left out.`);
 }
 
@@ -939,9 +985,10 @@ $('#gallery .gallery-ai').addEventListener('click', aiDialog.show);
 /** #timelines shows the gallery; #t/<id> opens a timeline. */
 function route() {
   if (location.hash === '#timelines') return showGallery(true);
-  const match = /^#t\/(.+)$/.exec(location.hash);
-  if (match && decodeURIComponent(match[1]) !== meta.id) return openById(decodeURIComponent(match[1]));
+  const link = parseLink(location.hash);
+  if (link && link.id !== meta.id) return openById(link.id, link.view);
   showGallery(false);
+  if (link?.view) applyView(link.view); // another view of the open timeline
 }
 addEventListener('hashchange', route);
 
