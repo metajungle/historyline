@@ -53,7 +53,9 @@ const arrangements = freshArrangements();
 let selectedId = null;
 let editingId = null;
 
-// The timeline being worked on, as saved. `dirty` means it has changed since.
+// The timeline being worked on, as saved. `dirty` means its content has changed
+// since. How it is shown (lanes, hidden lanes, lane order) isn't content: changing
+// it needs no saving, though saving keeps it as the timeline's starting view.
 const CREATOR_KEY = 'history:creator';
 const blankMeta = () => ({
   id: null, title: '', description: '', creator: localStorage.getItem(CREATOR_KEY) ?? '',
@@ -62,6 +64,11 @@ const blankMeta = () => ({
 });
 let meta = blankMeta();
 let dirty = false;
+let savedView = ''; // the starting view, as viewKey() gives it
+
+/** How the timeline is shown, apart from the years, to compare with the saved one. */
+const viewKey = () => JSON.stringify([groupBy, Object.entries(arrangements)
+  .map(([key, { order, hidden }]) => [key, order, [...hidden].sort()])]);
 
 function markDirty() {
   dirty = true;
@@ -73,13 +80,11 @@ const timeline = createTimeline($('#timeline'), {
   onMoveLane(key, step) {
     const arrangement = arrangements[groupBy];
     arrangement.order = moveLane(allLanes().map((lane) => lane.key), arrangement.hidden, key, step);
-    markDirty();
     refresh();
     timeline.revealLane(key);
   },
   onHideLane(key) {
     arrangements[groupBy].hidden.add(key);
-    markDirty();
     refresh();
     $('#hidden-lanes button')?.focus();
   },
@@ -102,6 +107,7 @@ function refresh() {
   $('#starter').classList.toggle('compact', items.length > 0);
   meanwhile.refresh();
   reader.refresh();
+  renderDocStatus();
   renderHiddenLanes(lanes.filter((lane) => hidden.has(lane.key)));
   renderPanel();
 }
@@ -109,7 +115,6 @@ function refresh() {
 function renderHiddenLanes(lanes) {
   const show = (keys) => {
     for (const key of keys) arrangements[groupBy].hidden.delete(key);
-    markDirty();
     refresh();
     if (keys.length === 1) timeline.revealLane(keys[0]);
     ($('#hidden-lanes button') ?? timeline).focus();
@@ -614,7 +619,6 @@ function notify(text, undo) {
 $('#grouping').append(...radios('grouping', Object.entries(GROUPINGS)));
 $('#grouping').addEventListener('change', (e) => {
   groupBy = e.target.value;
-  markDirty();
   refresh();
   timeline.scrollToTop();
 });
@@ -695,8 +699,11 @@ function renderDocStatus() {
     ? `Created in another browser, so it can only be changed there. ${dirty ? 'Save a copy to keep your changes.' : 'You can save a copy.'}`
     : dirty && (items.length || meta.id) ? 'Unsaved changes' : meta.id ? 'Saved' : '';
   $('#save').textContent = readOnly ? 'Save a copy' : 'Save';
-  // A saved timeline with nothing new has nothing to save.
-  $('#save').disabled = !readOnly && !!meta.id && !dirty;
+  // A saved timeline with nothing new has nothing to save, but a new view can be
+  // saved as its starting view.
+  const newView = !dirty && !!meta.id && viewKey() !== savedView;
+  $('#save').disabled = !readOnly && !!meta.id && !dirty && !newView;
+  $('#save').title = newView && !readOnly ? 'Save this view as the timeline’s starting view (⌘S)' : readOnly ? 'Save a copy (⌘S)' : 'Save (⌘S)';
   document.title = meta.title ? `${meta.title} · History` : 'History';
   $('#gallery .gallery-back').textContent = `← Back to ${meta.title ? `“${meta.title}”` : 'the timeline'}`;
 }
@@ -720,6 +727,7 @@ function load({ meta: nextMeta, entries, groupBy: nextGroupBy, arrangements: nex
   Object.assign(arrangements, nextArrangements);
   meta = nextMeta;
   dirty = false;
+  savedView = viewKey();
   $('#notice').replaceChildren(); // an undo from another timeline would make no sense here
   refresh();
   timeline.scrollToTop();
@@ -750,7 +758,7 @@ async function copyLink() {
     return;
   }
   if (dirty && meta.editable !== false) {
-    notify('Save your changes first: a link shows the timeline as saved.');
+    notify('Save your changes first: a link shows the saved entries, in the view you see now.');
     return;
   }
   const selected = items.find((item) => item.id === selectedId);
@@ -762,7 +770,7 @@ async function copyLink() {
   });
   const url = new URL(hash, location.href).href;
   history.replaceState(null, '', hash);
-  const note = dirty ? ' It shows the timeline as saved, without your changes.' : '';
+  const note = dirty ? ' It shows the saved entries, without your changes.' : '';
   try {
     await navigator.clipboard.writeText(url);
     notify(`Copied a link to this timeline, in this view.${note}`);
@@ -789,6 +797,7 @@ async function save({ asNew = false } = {}) {
   }
   meta = { ...next, editable: true };
   dirty = false;
+  savedView = viewKey();
   // On the Timelines page, stay there and show the new state of the list.
   if (galleryOpen()) gallery.render();
   else history.replaceState(null, '', `#t/${encodeURIComponent(meta.id)}`);
