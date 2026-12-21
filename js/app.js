@@ -97,6 +97,8 @@ function refresh() {
   timeline.setSelected(selectedId);
   search.refresh();
   starter.refresh();
+  // The starter set is for getting started: once there are entries, it steps back.
+  $('#starter').classList.toggle('compact', items.length > 0);
   meanwhile.refresh();
   reader.refresh();
   renderHiddenLanes(lanes.filter((lane) => hidden.has(lane.key)));

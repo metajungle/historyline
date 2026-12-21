@@ -314,6 +314,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .toggle-chip input:focus-visible + span { outline: 2px solid var(--event); outline-offset: 2px; }
 .meanwhile-summary { font-size: 13px; }
 .meanwhile-results { padding: 4px 14px 14px; }
+.meanwhile-results[hidden] + *, .meanwhile-popup:has(.meanwhile-results[hidden]) .meanwhile-controls { border-bottom: 0; }
 .meanwhile-results h2 { margin: 14px 0 2px; color: var(--muted); font-size: 12.5px; letter-spacing: 0.04em; text-transform: uppercase; }
 .meanwhile-group { padding: 6px 0; }
 .meanwhile-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
@@ -490,6 +491,9 @@ body.gallery-open .search, body.gallery-open .starter, body.gallery-open .timeli
 }
 .starter > button:hover, .starter > button[aria-expanded="true"] { background: var(--ground); }
 .starter > button svg { color: var(--muted); }
+.starter.compact > button { padding: 0 9px; border-color: transparent; color: var(--muted); }
+.starter.compact > button:hover, .starter.compact > button[aria-expanded="true"] { color: var(--ink); }
+.starter.compact .starter-label { display: none; }
 .starter-popup {
   position: absolute;
   z-index: 10;

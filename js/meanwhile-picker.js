@@ -13,7 +13,8 @@ const PERIODS = [['screen', 'On screen'], ['timeline', 'Whole timeline'], ['sele
 /**
  * The Meanwhile button and its panel: rulers of major realms and major wars,
  * for the period on screen, of the whole timeline or of the selected entry,
- * or found by searching.
+ * or found by searching. It opens on the whole timeline, unless another period
+ * was picked; with an empty timeline, it can only be searched.
  *
  *   periods            { screen, timeline, selected }: functions giving [from, to), or null if there is none
  *   isAdded(record)
@@ -33,13 +34,14 @@ export function createMeanwhile(root, { periods, isAdded, onAdd, onShow, onPrevi
   const periodBox = popup.querySelector('.meanwhile-period');
   const filterBox = popup.querySelector('.meanwhile-filters');
   let data = null;
-  let period = 'screen';
+  let period = 'timeline';
+  let picked = null; // the period last picked by hand
   const shown = { regions: new Set(REGIONS), rulers: true, wars: true };
 
   // The period and filter controls.
   periodBox.append(...PERIODS.map(([value, label]) => h('label', {},
     h('input', { type: 'radio', name: 'meanwhile-period', value }), h('span', { textContent: label }))));
-  periodBox.addEventListener('change', (e) => { period = e.target.value; render(); });
+  periodBox.addEventListener('change', (e) => { period = picked = e.target.value; render(); });
   const checkbox = (label, checked, onchange) => h('label', { className: 'toggle-chip' },
     h('input', { type: 'checkbox', checked, onchange }), h('span', { textContent: label }));
   filterBox.append(
@@ -106,11 +108,19 @@ export function createMeanwhile(root, { periods, isAdded, onAdd, onShow, onPrevi
     if (!data) return;
     const focusedKey = document.activeElement?.dataset?.key;
     const text = search.value.trim();
+    const empty = !periods.timeline();
+    periodBox.hidden = empty;
+    results.hidden = empty && !text;
+    if (empty && !text) {
+      summary.textContent = 'Add an entry first, and this shows what else was going on at that time. Or search for any ruler, realm or war.';
+      results.replaceChildren();
+      return;
+    }
     for (const input of periodBox.querySelectorAll('input')) {
       input.checked = input.value === period;
       input.disabled = !periods[input.value]();
     }
-    if (!periods[period]()) period = 'screen';
+    if (!periods[period]()) period = periods.timeline() ? 'timeline' : 'screen';
     periodBox.querySelector(`input[value="${period}"]`).checked = true;
     periodBox.classList.toggle('searching', !!text); // a search looks through all times
     const range = text ? null : periods[period]();
@@ -136,7 +146,7 @@ export function createMeanwhile(root, { periods, isAdded, onAdd, onShow, onPrevi
   }
 
   async function show(next) {
-    if (next) period = next;
+    period = next ?? picked ?? 'timeline';
     popup.hidden = false;
     toggle.setAttribute('aria-expanded', true);
     if (!data) {
