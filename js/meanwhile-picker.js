@@ -110,6 +110,7 @@ export function createMeanwhile(root, { periods, isAdded, onAdd, onShow, onPrevi
     const text = search.value.trim();
     const empty = !periods.timeline();
     periodBox.hidden = empty;
+    popup.querySelector('.meanwhile-ai').hidden = empty;
     results.hidden = empty && !text;
     if (empty && !text) {
       summary.textContent = 'Add an entry first, and this shows what else was going on at that time. Or search for any ruler, realm or war.';

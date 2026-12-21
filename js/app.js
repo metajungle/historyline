@@ -3,7 +3,7 @@ import { formatItemDates, groupItems, isPoint, itemRange, moveLane, relate } fro
 import { SAMPLE } from './sample.js';
 import { fromDocument, newId, toDocument } from './documents.js';
 import { createAbout } from './about.js';
-import { isAiDraft } from './ai.js';
+import { PERSPECTIVE_THEME, isAiDraft } from './ai.js';
 import { createAiDialog } from './ai-dialog.js';
 import { createGallery } from './gallery.js';
 import { createArticlePicker } from './article-picker.js';
@@ -509,9 +509,10 @@ async function addRecords(records) {
 }
 
 // The "?" buttons' explanations, from the <template>s in index.html.
-// Pop-ups that only show information also close with a click outside them,
-// as long as the press began outside too, so that selecting text doesn't.
-for (const dialog of document.querySelectorAll('#help-dialog, #shortcuts-dialog, #about-dialog')) {
+// Pop-ups that only show information, and Create with AI, which keeps what was
+// typed when closed, also close with a click outside them, as long as the press
+// began outside too, so that selecting text doesn't.
+for (const dialog of document.querySelectorAll('#help-dialog, #shortcuts-dialog, #about-dialog, #ai-dialog')) {
   const outside = (e) => {
     const box = dialog.getBoundingClientRect();
     return e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
@@ -987,9 +988,27 @@ const aiDialog = createAiDialog($('#ai-dialog'), {
       + (problems.length ? ` ${problems.length} left out.` : ''));
     return true;
   },
+  // Perspective is added to the open timeline, under one theme, so that it can
+  // be seen side by side with Lanes by Theme, or hidden at once.
+  onAdd({ entries, problems }) {
+    const fresh = entries.filter((entry) => !findItem({ title: entry.title }));
+    const repeated = entries.length - fresh.length;
+    const left = [repeated && `${repeated} already on the timeline`, problems.length && `${problems.length} that couldn’t be read`]
+      .filter(Boolean).join(' and ');
+    if (!fresh.length) {
+      notify(`Nothing to add: ${left}.`);
+      return;
+    }
+    meanwhile.close();
+    addItems(fresh.map((entry) => ({ ...entry, theme: PERSPECTIVE_THEME })),
+      ` Their theme is “${PERSPECTIVE_THEME}”.${left ? ` Left out ${left}.` : ''}`);
+  },
+  timeline: () => ({ title: meta.title, description: meta.description, items }),
+  isOnTimeline: (entry) => !!findItem({ title: entry.title }),
 });
-$('#create-ai').addEventListener('click', aiDialog.show);
-$('#gallery .gallery-ai').addEventListener('click', aiDialog.show);
+$('#create-ai').addEventListener('click', () => aiDialog.show());
+$('#gallery .gallery-ai').addEventListener('click', () => aiDialog.show('new'));
+$('#meanwhile .meanwhile-ai').addEventListener('click', () => aiDialog.show('perspective'));
 
 /** #timelines shows the gallery; #t/<id> opens a timeline. */
 function route() {

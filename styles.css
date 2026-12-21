@@ -1,47 +1,56 @@
+/* The rounded type draws "…" as raised dots, so that one character comes from
+   a plainer font. */
+@font-face {
+  font-family: "Ellipsis";
+  src: local("Avenir Next"), local("AvenirNext-Regular"), local("Segoe UI"), local("Helvetica Neue"), local("Arial");
+  unicode-range: U+2026;
+}
+
 :root {
   color-scheme: light dark;
-  --ground: #f1f5f5;
+  --ground: #f6f3fb;
   --panel: #ffffff;
-  --ink: #15242d;
-  --muted: #55676f;
-  --line: #d0dadc;
-  --line-minor: #e3eaeb;
-  --control: #8a9ba2;
-  --epoch: #c5dccf;
-  --epoch-edge: #5d8f78;
-  --epoch-ink: #173528;
-  --event: #23566c;
+  --ink: #2a2440;
+  --muted: #6e6889;
+  --line: #e3ddf0;
+  --line-minor: #eeeaf6;
+  --control: #b3abcc;
+  --epoch: #ffe3cc;
+  --epoch-edge: #e58a4e;
+  --epoch-ink: #5a2c0c;
+  --event: #6b5bd6;
   --event-ink: #ffffff;
-  --person: #dfd4ef;
-  --person-edge: #7a5ba8;
-  --person-ink: #35215a;
-  --preview: #b4233c;
-  --error: #a81c34;
-  --band: rgb(35 86 108 / 0.12);
-  font: 15px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --person: #d6f0e6;
+  --person-edge: #3fa57d;
+  --person-ink: #134434;
+  --preview: #e0457b;
+  --error: #c8326b;
+  --band: rgb(107 91 214 / 0.1);
+  --font: "Ellipsis", ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Quicksand", "Avenir Next", system-ui, sans-serif;
+  font: 15px/1.45 var(--font);
   color: var(--ink);
   background: var(--ground);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #10191e;
-    --panel: #17232a;
-    --ink: #e5edee;
-    --muted: #9aacb3;
-    --line: #2c3c44;
-    --line-minor: #1c2930;
-    --control: #62757e;
-    --epoch: #25483b;
-    --epoch-edge: #5f9a82;
-    --epoch-ink: #dcefe5;
-    --event: #6fb2cc;
-    --event-ink: #0b1a21;
-    --person: #3e3159;
-    --person-edge: #a88bd6;
-    --person-ink: #ece3fa;
-    --preview: #f27b8b;
-    --error: #ff98a5;
-    --band: rgb(111 178 204 / 0.16);
+    --ground: #17142a;
+    --panel: #201c38;
+    --ink: #ece9f7;
+    --muted: #a8a2c6;
+    --line: #342e55;
+    --line-minor: #241f40;
+    --control: #6d6694;
+    --epoch: #5a3a22;
+    --epoch-edge: #f0a46f;
+    --epoch-ink: #ffe9d8;
+    --event: #a99bff;
+    --event-ink: #17142a;
+    --person: #1f4a3c;
+    --person-edge: #6fd3a8;
+    --person-ink: #dcf7ec;
+    --preview: #ff7aa8;
+    --error: #ff8db4;
+    --band: rgb(169 155 255 / 0.14);
   }
 }
 
@@ -261,6 +270,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .link:hover { color: var(--ink); }
 #ai-dialog { width: min(560px, calc(100vw - 32px)); }
 #ai-dialog summary { cursor: pointer; }
+#ai-dialog .ai-perspective { display: grid; gap: 16px; }
+#ai-dialog .ai-perspective[hidden] { display: none; }
+#ai-dialog label.check { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+#ai-perspective-about { margin: 0; }
 #ai-dialog details .field { margin-top: 8px; }
 #ai-prompt, #ai-reply { font-family: ui-monospace, monospace; font-size: 13px; }
 #ai-problems { max-height: 120px; overflow-y: auto; padding-left: 18px; }
@@ -809,3 +822,13 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* --- Shapes: soft and round --- */
+:is(button, input, select, textarea, .segmented, .doc-title):not(.fold-help) { border-radius: 10px !important; }
+.segmented span { border-radius: 8px !important; }
+:is(.chip, .toggle-chip span) { border-radius: 99px !important; }
+:is(dialog, .starter-popup) { border-radius: 18px !important; border-color: var(--line); box-shadow: 0 18px 50px rgb(60 40 140 / 0.18); }
+.item .bar { border-radius: 8px; }
+.item[data-type="epoch"] .bar { border-radius: 12px; box-shadow: none; border: 1px solid var(--epoch-edge); }
+.item[data-type="person"] .bar { border-radius: 99px; }
+header { border-bottom-color: transparent; box-shadow: 0 4px 16px rgb(60 40 140 / 0.06); }

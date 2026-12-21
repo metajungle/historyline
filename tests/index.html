@@ -9,7 +9,7 @@ import { relate, groupItems, moveLane, isPoint, itemRange as itemRange_ } from '
 import { SAMPLE } from '../js/sample.js';
 import { toCandidate } from '../js/sources/wikidata.js';
 import { toDocument, fromDocument } from '../js/documents.js';
-import { buildPrompt, isAiDraft, parseReply } from '../js/ai.js';
+import { buildPrompt, isAiDraft, parseReply, buildPerspectivePrompt } from '../js/ai.js';
 import { articleLinks, cleanArticle } from '../js/clean.js';
 import { findRelated, score } from '../js/related.js';
 import { filterMeanwhile } from '../js/meanwhile.js';
@@ -267,6 +267,23 @@ eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%
   eq('related: best first, dated, with reasons, and after a failure', (await next()).map((r) => [r.candidate.title, r.reason]), [['Battle', 'Part of this'], ['Next war', 'Came after'], ['Old empire', 'Mentioned in the article']]);
   eq('related: then nothing', await next(), []);
   window.fetch = real;
+}
+
+// Asking for perspective
+{
+  const items = [
+    { type: 'event', title: 'Thirty Years’ War', start: d('1618'), end: d('1648'), region: 'Europe' },
+    { type: 'person', title: 'Louis XIV', start: d('5 September 1638'), end: d('1 September 1715'), region: 'Europe' },
+    { type: 'epoch', title: 'Old times', start: d('44 BC'), end: d('c. 10 BC'), region: '' }];
+  const p = buildPerspectivePrompt({ timeline: { title: 'Wars', description: 'About wars.', items }, size: 15, focus: 'science' });
+  eq('perspective: the period and title', p.startsWith('Here is a historical timeline called “Wars”, covering 44 BC to 1715.\n\nAbout wars.'), true);
+  eq('perspective: entries in order', p.indexOf('- epoch: Old times') < p.indexOf('- event: Thirty Years’ War, 1618 – 1648, Europe') && p.includes('- person: Louis XIV'), true);
+  eq('perspective: missing regions', p.includes('Favor regions the timeline doesn\'t cover yet: Asia, Africa, Americas, Oceania.'), true);
+  eq('perspective: options', p.includes('about 15 things') && p.includes('Focus on: science')
+    && !buildPerspectivePrompt({ timeline: { title: '', description: '', items }, size: 8, newRegions: false }).includes('Favor regions'), true);
+  eq('perspective: no example is mistaken for a reply', parseReply(p).error !== undefined, true);
+  const many = Array.from({ length: 160 }, (_, i) => ({ type: 'event', title: `E${i}`, start: d(String(1500 + i)), region: 'Asia' }));
+  eq('perspective: long timelines are cut short', buildPerspectivePrompt({ timeline: { title: '', description: '', items: many }, size: 8 }).includes('- and 10 more'), true);
 }
 
 // Links to a view

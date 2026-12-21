@@ -5,25 +5,43 @@
 // In the reply, dates are text as people write them ("44 BC", "c. 1350"), not
 // the year numbers of saved timelines. parseDate() reads and checks them.
 
-import { formatDate, parseDate } from './dates.js';
-import { itemRange } from './items.js';
+import { formatDate, formatYear, parseDate } from './dates.js';
+import { formatItemDates, itemRange } from './items.js';
 import { TYPES } from './types.js';
 
 const SOURCE = 'AI draft';
 export const isAiDraft = (entry) => entry?.source?.name === SOURCE;
 
+/** Entries added for perspective get this theme, so that they can be shown or hidden together. */
+export const PERSPECTIVE_THEME = 'Perspective';
+const REGIONS = ['Europe', 'Asia', 'Africa', 'Americas', 'Oceania'];
+
+// The "..." keeps the examples from being valid JSON, so that a prompt pasted
+// back along with the reply isn't mistaken for a timeline.
+const EXAMPLES = `    { "type": "epoch", "title": "Roman Republic", "start": "c. 509 BC", "end": "27 BC", "region": "Europe", "theme": "Politics and war", "description": "One short sentence." },
+    { "type": "event", "title": "Assassination of Julius Caesar", "start": "15 March 44 BC", "end": null, "region": "Europe", "theme": "Politics and war", "description": "One short sentence." },
+    ...`;
+
+const TYPE_RULES = `- "epoch": a long period, like the Renaissance. Needs a start and an end.
+- "event": something that happened. Needs a start. Add an end only if it lasted longer than the start date says.
+- "person": someone relevant, from birth to death. Needs a start (born) and an end (died), or "present" as the end if they are alive.`;
+
+const DATE_RULES = `Dates:
+- Write them in English, like "14 July 1789", "May 1453", "1453", "44 BC" or "c. 1350".
+- Be only as exact as the historical record. Leave out the day or month if it isn't known, and put "c." before approximate dates.
+- Don't write centuries, decades or ranges as a date. Use "c. 1350" rather than "mid-14th century".
+- "present" is only allowed as an end.`;
+
+const ACCURACY = 'Accuracy matters more than the number of entries. Leave out anything you aren’t confident about, and don’t invent people, events or dates.';
+
 /** The text to give a chatbot. `size` is roughly how many entries to ask for. */
 export function buildPrompt({ topic, size }) {
-  // The "..." keeps the example from being valid JSON, so that a prompt pasted
-  // back along with the reply isn't mistaken for a timeline.
   return `Create a historical timeline about the following topic:
 
 ${topic.trim()}
 
 Include about ${size} entries. Choose the ones that matter most for understanding the topic, and mix the three types where it makes sense:
-- "epoch": a long period, like the Renaissance. Needs a start and an end.
-- "event": something that happened. Needs a start. Add an end only if it lasted longer than the start date says.
-- "person": someone relevant, from birth to death. Needs a start (born) and an end (died), or "present" as the end if they are alive.
+${TYPE_RULES}
 
 Reply with one JSON code block in exactly this form, and nothing else:
 
@@ -32,25 +50,71 @@ Reply with one JSON code block in exactly this form, and nothing else:
   "title": "Short title for the timeline",
   "description": "One or two sentences on what it covers.",
   "entries": [
-    { "type": "epoch", "title": "Roman Republic", "start": "c. 509 BC", "end": "27 BC", "region": "Europe", "theme": "Politics and war", "description": "One short sentence." },
-    { "type": "event", "title": "Assassination of Julius Caesar", "start": "15 March 44 BC", "end": null, "region": "Europe", "theme": "Politics and war", "description": "One short sentence." },
-    ...
+${EXAMPLES}
   ]
 }
 \`\`\`
 
-Dates:
-- Write them in English, like "14 July 1789", "May 1453", "1453", "44 BC" or "c. 1350".
-- Be only as exact as the historical record. Leave out the day or month if it isn't known, and put "c." before approximate dates.
-- Don't write centuries, decades or ranges as a date. Use "c. 1350" rather than "mid-14th century".
-- "present" is only allowed as an end.
+${DATE_RULES}
 
 Other fields:
 - "region" is one of Europe, Asia, Africa, Americas, Oceania or Antarctica, or "" if none fits.
 - "theme" is a short category. Use between 2 and 5 different themes, spelled the same way each time.
 - Write titles, themes and descriptions in the language the topic is written in.
 
-Accuracy matters more than the number of entries. Leave out anything you aren't confident about, and don't invent people, events or dates.`;
+${ACCURACY}`;
+}
+
+const MAX_LISTED = 150; // entries listed in a perspective prompt; more would make it unwieldy
+
+/**
+ * The text to give a chatbot to add perspective to an open timeline: what else
+ * was going on, elsewhere, at the same time.
+ *
+ *   timeline   { title, description, items }
+ *   size       roughly how many entries to ask for
+ *   focus      optional words on what to look for, such as "science and art"
+ *   newRegions ask for regions the timeline doesn't cover yet
+ */
+export function buildPerspectivePrompt({ timeline: { title, description, items }, size, focus = '', newRegions = true }) {
+  const sorted = [...items].sort((a, b) => itemRange(a)[0] - itemRange(b)[0]);
+  const from = Math.min(...sorted.map((item) => item.start.year));
+  const to = Math.max(...sorted.map((item) => (item.end?.present ? new Date().getFullYear() : (item.end ?? item.start).year)));
+  const listed = sorted.slice(0, MAX_LISTED).map((item) =>
+    `- ${item.type}: ${item.title}, ${formatItemDates(item)}${item.region ? `, ${item.region}` : ''}`);
+  if (sorted.length > MAX_LISTED) listed.push(`- and ${sorted.length - MAX_LISTED} more`);
+  const covered = new Set(sorted.map((item) => item.region).filter(Boolean));
+  const missing = REGIONS.filter((region) => !covered.has(region));
+  return `Here is a historical timeline${title ? ` called “${title}”` : ''}, covering ${formatYear(from)} to ${formatYear(to)}.${description ? `\n\n${description}` : ''}
+
+Its entries:
+${listed.join('\n')}
+
+Give it perspective: suggest about ${size} things that were going on elsewhere in the world during the same period, that someone reading this timeline might not think of. Look beyond rulers and wars where it fits, to science, art, religion, trade and daily life. Spread them over the period and over different parts of the world.${missing.length && newRegions ? ` Favor regions the timeline doesn't cover yet: ${missing.join(', ')}.` : ''}${focus.trim() ? `\n\nFocus on: ${focus.trim()}` : ''}
+
+Don't repeat anything that is already in the timeline. For each entry, the "description" is one sentence on how it relates to the timeline, or why it makes an interesting comparison.
+
+Each entry is one of three types:
+${TYPE_RULES}
+
+Reply with one JSON code block in exactly this form, and nothing else:
+
+\`\`\`json
+{
+  "entries": [
+${EXAMPLES}
+  ]
+}
+\`\`\`
+
+${DATE_RULES}
+
+Other fields:
+- "region" is one of Europe, Asia, Africa, Americas, Oceania or Antarctica, or "" if none fits.
+- "theme" is a short category, such as Science or Religion.
+- Write titles and descriptions in the language the timeline is written in.
+
+${ACCURACY}`;
 }
 
 /** The end of the {...} that starts at `from`, ignoring braces in strings. -1 if it never closes. */

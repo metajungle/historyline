@@ -59,7 +59,7 @@
       <div class="starter-popup meanwhile-popup" id="meanwhile-popup" role="dialog" aria-label="Meanwhile in the world" hidden>
         <div class="meanwhile-controls">
           <div class="meanwhile-intro">
-            <p class="starter-intro">Rulers of major realms and major wars, about 1450–1900, to show what else was going on. Click one to add it.</p>
+            <p class="starter-intro">Rulers of major realms and major wars, about 1450–1900, to show what else was going on. Click one to add it. For more than rulers and wars, <button type="button" class="link meanwhile-ai">add perspective with AI</button>.</p>
             <button type="button" class="fold-help" aria-label="How Meanwhile works">?</button>
           </div>
           <input type="search" aria-label="Search rulers, realms and wars" placeholder="Search rulers, realms and wars…" autocomplete="off" spellcheck="false">
@@ -241,11 +241,31 @@
     <form novalidate autocomplete="off">
       <h2 id="ai-dialog-title">Create with AI</h2>
       <p class="muted">Use any AI chatbot you like, such as Claude. You copy a prompt to it and paste its reply back here.</p>
-      <div class="field">
+      <div class="segmented" id="ai-mode" role="radiogroup" aria-label="What to do">
+        <label><input type="radio" name="ai-mode" value="new" checked><span>New timeline</span></label>
+        <label><input type="radio" name="ai-mode" value="perspective"><span>Add perspective</span></label>
+      </div>
+      <div class="ai-perspective" hidden>
+        <p id="ai-perspective-about"></p>
+        <div class="field">
+          <label for="ai-focus">1. Anything to focus on? <span class="muted">(optional)</span></label>
+          <textarea id="ai-focus" rows="2" placeholder="Science and art, or what was going on in East Asia"></textarea>
+        </div>
+        <label class="check"><input type="checkbox" id="ai-new-regions" checked> Favor regions the timeline doesn’t cover yet</label>
+        <div class="field">
+          <label for="ai-perspective-size">Size</label>
+          <select id="ai-perspective-size">
+            <option value="8">A few, about 8 entries</option>
+            <option value="15" selected>Some, about 15 entries</option>
+            <option value="25">Many, about 25 entries</option>
+          </select>
+        </div>
+      </div>
+      <div class="field ai-new">
         <label for="ai-topic">1. What should the timeline be about?</label>
         <textarea id="ai-topic" rows="2" placeholder="The Silk Road from 200 BC to 1400, with a focus on trade and religion"></textarea>
       </div>
-      <div class="field">
+      <div class="field ai-new">
         <label for="ai-size">Size</label>
         <select id="ai-size">
           <option value="15">Short, about 15 entries</option>
@@ -267,7 +287,7 @@
         <p id="ai-reply-message" class="message" role="status"></p>
         <ul id="ai-problems" class="message" hidden></ul>
       </div>
-      <p class="muted">AI can get dates and facts wrong, so check the entries. It opens as a draft, and nothing is public until you save it.</p>
+      <p class="muted" id="ai-note">AI can get dates and facts wrong, so check the entries. It opens as a draft, and nothing is public until you save it.</p>
       <div class="actions">
         <button type="submit" id="ai-open" class="primary" disabled>Open draft</button>
         <button type="button" id="ai-cancel" class="quiet">Close</button>
