@@ -947,8 +947,9 @@ function showGallery(show) {
 
 async function openById(id, view = null) {
   if (!confirmDiscard()) {
-    // Stay where we were.
-    history.replaceState(null, '', meta.id ? `#t/${encodeURIComponent(meta.id)}` : location.pathname);
+    // Stay where we were, on the Timelines page if that's where this came from.
+    history.replaceState(null, '', galleryOpen() ? '#timelines'
+      : meta.id ? `#t/${encodeURIComponent(meta.id)}` : location.pathname);
     return;
   }
   let doc = null;
@@ -1024,8 +1025,10 @@ const galleryOpen = () => document.body.classList.contains('gallery-open');
 
 $('#show-timelines').addEventListener('click', () => { location.hash = '#timelines'; });
 $('#gallery .gallery-back').addEventListener('click', () => {
-  if (meta.id) location.hash = `#t/${encodeURIComponent(meta.id)}`;
-  else { history.pushState(null, '', location.pathname); showGallery(false); }
+  // Going back shows the open timeline, even if the address already names it.
+  if (meta.id) history.pushState(null, '', `#t/${encodeURIComponent(meta.id)}`);
+  else history.pushState(null, '', location.pathname);
+  showGallery(false);
 });
 
 const about = createAbout($('#about-dialog'));
