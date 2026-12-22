@@ -102,3 +102,18 @@ $$;
 
 revoke all on function public.record_view(uuid) from public;
 grant execute on function public.record_view(uuid) to anon;
+
+-- Each timeline's total views, for the Timelines page. Totals are public, like
+-- the timelines; the counts per day stay private.
+create or replace function public.view_counts()
+returns table (timeline_id uuid, views bigint)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select timeline_id, sum(views) from public.timeline_views group by timeline_id;
+$$;
+
+revoke all on function public.view_counts() from public;
+grant execute on function public.view_counts() to anon;

@@ -27,6 +27,11 @@ export function timeAgo(iso, now = Date.now()) {
 
 const plural = (n, word, words) => `${n} ${n === 1 ? word : words}`;
 
+/** "1 view", "1,234 views", or nothing when there are none. */
+export function viewsText(n) {
+  return n > 0 ? `${n.toLocaleString('en')} ${n === 1 ? 'view' : 'views'}` : '';
+}
+
 /** What a card says about a timeline: counts, the period it covers, a sketch. */
 export function summarize(doc) {
   const { entries } = fromDocument(doc);
@@ -100,7 +105,7 @@ export function createGallery(root, { store, legacy, onOpen, onNew, onDelete, on
     if (file) onImport(file);
   });
 
-  function card(doc) {
+  function card(doc, views) {
     let summary;
     try {
       summary = summarize(doc);
@@ -114,7 +119,10 @@ export function createGallery(root, { store, legacy, onOpen, onNew, onDelete, on
     return h('li', { className: `card${current ? ' current' : ''}` },
       open,
       doc.description ? h('p', { className: 'card-description', textContent: doc.description }) : null,
-      h('p', { className: 'card-meta', textContent: [summary.counts, summary.period].filter(Boolean).join(' · ') }),
+      h('p', { className: 'card-meta' },
+        [summary.counts, summary.period].filter(Boolean).join(' · '),
+        viewsText(views) ? h('span', { className: 'card-views', textContent: viewsText(views),
+          title: 'Times opened, counting each browser once a day and not the creator' }) : null),
       h('p', { className: 'card-byline', textContent: [
         doc.creator && `By ${doc.creator}`,
         doc.updatedAt && `updated ${timeAgo(doc.updatedAt)}`,
@@ -128,16 +136,16 @@ export function createGallery(root, { store, legacy, onOpen, onNew, onDelete, on
 
   async function render() {
     status.textContent = 'Loading…';
-    let docs;
+    let docs, views;
     try {
-      docs = await store.list();
+      [docs, views] = await Promise.all([store.list(), store.viewCounts?.() ?? new Map()]);
     } catch (error) {
       status.textContent = `Couldn’t load the saved timelines. ${error.message}`;
       listEl.replaceChildren();
       return;
     }
     docs.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    const cards = docs.map(card).filter(Boolean);
+    const cards = docs.map((doc) => card(doc, views.get(doc.id))).filter(Boolean);
     status.textContent = cards.length
       ? `${plural(cards.length, 'timeline', 'timelines')}, saved ${store.where}. Anyone with a link can see them.`
       : 'No saved timelines yet. Build one, then press Save.';

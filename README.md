@@ -27,4 +27,4 @@ then open http://localhost:8000. Logic tests run in the browser at http://localh
 
 Timelines are stored in a Supabase table; `js/config.js` holds the project URL and its publishable key, which are public by design. The table and its access rules are in `supabase/schema.sql`: run it in the Supabase SQL Editor to set up a new project.
 
-The same file sets up a view counter: each time someone opens a saved timeline, its count for the day goes up by one. Each browser counts a timeline at most once a day, and the browser that created it isn't counted. Only counts are stored, never who viewed. The page can't read the counts; see them in the SQL Editor with the query in `supabase/schema.sql`.
+The same file sets up a view counter: each time someone opens a saved timeline, its count for the day goes up by one. Each browser counts a timeline at most once a day, and the browser that created it isn't counted. Only counts are stored, never who viewed. The Timelines page shows each timeline's total; the counts per day stay private, and you can see them in the SQL Editor with the query in `supabase/schema.sql`.

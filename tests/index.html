@@ -16,7 +16,7 @@ import { filterMeanwhile } from '../js/meanwhile.js';
 import { linkHash, parseLink } from '../js/permalink.js';
 import { countView } from '../js/views.js';
 import { articleFor, fetchArticle, knownArticle, titleFromUrl } from '../js/sources/wikipedia.js';
-import { summarize, timeAgo } from '../js/gallery.js';
+import { summarize, timeAgo, viewsText } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
 
 const lines = [];
@@ -305,6 +305,7 @@ eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%
   eq('views: counts again the next day, old days dropped',
     countView({ a: '2026-12-21', b: '2026-12-22' }, 'a', '2026-12-22'), { count: true, seen: { b: '2026-12-22', a: '2026-12-22' } });
   eq('views: unreadable list', countView(null, 'a', '2026-12-22').count, true);
+  eq('views: wording', [0, 1, 2, 1234, undefined].map(viewsText), ['', '1 view', '2 views', '1,234 views', '']);
 }
 
 // Filtering Meanwhile

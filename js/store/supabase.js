@@ -8,6 +8,7 @@
 //   save(doc)   create or replace the document with doc.id
 //   remove(id)
 //   recordView(id)   count one view of the timeline; never fails
+//   viewCounts()     each timeline's total views, as a Map from id; empty if unknown
 //
 // Documents come back with an extra `editable` flag: true if this browser
 // created them and so may change or delete them.
@@ -116,6 +117,15 @@ export const supabaseStore = {
       await request('rpc/record_view', { method: 'POST', body: { timeline: id } });
     } catch {
       // A view that isn't counted is no reason to bother anyone.
+    }
+  },
+
+  async viewCounts() {
+    try {
+      const rows = await request('rpc/view_counts');
+      return new Map(rows.map((row) => [row.timeline_id, Number(row.views)]));
+    } catch {
+      return new Map(); // the counts are extra: the page works without them
     }
   },
 };

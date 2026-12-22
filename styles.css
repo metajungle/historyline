@@ -464,6 +464,8 @@ body.gallery-open .search, body.gallery-open .starter, body.gallery-open .timeli
 }
 .card-meta, .card-byline { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card-current { font-size: 13px; font-weight: 600; color: var(--event); }
+.card-views { white-space: nowrap; }
+.card-views::before { content: ' · '; }
 .card-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 6px; }
 .card-actions button {
   padding: 2px 10px;
