@@ -19,6 +19,7 @@ import { forgetLegacy, legacyTimelines } from './store/legacy.js';
 import { createStarter } from './starter.js';
 import { linkHash, parseLink } from './permalink.js';
 import { createTimeline } from './timeline.js';
+import { recordView } from './views.js';
 import { FORM_ORDER, GROUPINGS, TYPES } from './types.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -970,6 +971,7 @@ async function openById(id, view = null) {
   showGallery(false);
   load(state);
   if (view) applyView(view);
+  recordView(doc);
   if (state.skipped) notify(`${state.skipped} entries couldn’t be read and were left out.`);
 }
 

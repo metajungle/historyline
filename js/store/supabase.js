@@ -7,6 +7,7 @@
 //   get(id)     one document, or null
 //   save(doc)   create or replace the document with doc.id
 //   remove(id)
+//   recordView(id)   count one view of the timeline; never fails
 //
 // Documents come back with an extra `editable` flag: true if this browser
 // created them and so may change or delete them.
@@ -108,5 +109,13 @@ export const supabaseStore = {
       method: 'DELETE', prefer: 'return=representation',
     });
     if (!rows.length) throw new Error('It was created in another browser, so it can only be deleted there.');
+  },
+
+  async recordView(id) {
+    try {
+      await request('rpc/record_view', { method: 'POST', body: { timeline: id } });
+    } catch {
+      // A view that isn't counted is no reason to bother anyone.
+    }
   },
 };

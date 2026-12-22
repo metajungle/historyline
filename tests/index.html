@@ -14,6 +14,7 @@ import { articleLinks, cleanArticle } from '../js/clean.js';
 import { findRelated, score } from '../js/related.js';
 import { filterMeanwhile } from '../js/meanwhile.js';
 import { linkHash, parseLink } from '../js/permalink.js';
+import { countView } from '../js/views.js';
 import { articleFor, fetchArticle, knownArticle, titleFromUrl } from '../js/sources/wikipedia.js';
 import { summarize, timeAgo } from '../js/gallery.js';
 import { formatItemDates as fmt } from '../js/items.js';
@@ -295,6 +296,15 @@ eq('wikipedia: titles from links', ['https://en.wikipedia.org/wiki/Thirty_Years%
   eq('link: BC years', parseLink(linkHash('x', { groupBy: 'type', view: { start: -500, span: 473 } })).view.view, { start: -500, span: 473 });
   eq('link: bad years are left out', parseLink('#t/x?by=type&from=1700&to=1600').view.view, null);
   eq('link: other hashes', [parseLink('#timelines'), parseLink('#t/%E0')], [null, null]);
+}
+
+// Counting views
+{
+  eq('views: first view of the day counts', countView({}, 'a', '2026-12-22'), { count: true, seen: { a: '2026-12-22' } });
+  eq('views: a second view that day does not', countView({ a: '2026-12-22' }, 'a', '2026-12-22').count, false);
+  eq('views: counts again the next day, old days dropped',
+    countView({ a: '2026-12-21', b: '2026-12-22' }, 'a', '2026-12-22'), { count: true, seen: { b: '2026-12-22', a: '2026-12-22' } });
+  eq('views: unreadable list', countView(null, 'a', '2026-12-22').count, true);
 }
 
 // Filtering Meanwhile

@@ -63,3 +63,42 @@ create policy "Only the creating browser can delete"
   using (editor_hash = public.request_editor_hash());
 
 grant select, insert, update, delete on public.timelines to anon;
+
+-- How often each timeline is opened: one row per timeline and day (UTC).
+-- Only counts are kept, never who opened it. The page can't read or write the
+-- table; it can only call record_view below. To see the numbers, run in the
+-- SQL Editor, for example:
+--
+--   select t.title, sum(v.views) as views, max(v.day) as last_viewed
+--   from public.timeline_views v join public.timelines t on t.id = v.timeline_id
+--   group by t.id, t.title order by views desc;
+create table if not exists public.timeline_views (
+  timeline_id uuid not null references public.timelines (id) on delete cascade,
+  day         date not null default current_date,
+  views       integer not null default 0,
+  primary key (timeline_id, day)
+);
+
+alter table public.timeline_views enable row level security;
+revoke all on public.timeline_views from anon, authenticated;
+
+-- Adds one view to today's count. It skips timelines that don't exist and
+-- visits by the browser that created the timeline, so owners don't count
+-- themselves. It runs with the owner's rights, which is why the page needs
+-- no access to the table itself.
+create or replace function public.record_view(timeline uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.timeline_views (timeline_id, day, views)
+  select t.id, current_date, 1
+  from public.timelines t
+  where t.id = timeline
+    and t.editor_hash is distinct from public.request_editor_hash()
+  on conflict (timeline_id, day) do update set views = timeline_views.views + 1;
+$$;
+
+revoke all on function public.record_view(uuid) from public;
+grant execute on function public.record_view(uuid) to anon;
